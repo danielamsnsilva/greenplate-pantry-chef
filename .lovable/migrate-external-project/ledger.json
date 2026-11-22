@@ -1,0 +1,1 @@
+[{"capability":"frontend app (4 screens, mock data)","source":"AI Studio archive","outcome":"migrate","status":"verified","next_action":null},{"capability":"database/auth/AI","source":"none used (Gemini SDK listed but never called)","outcome":"none","status":"accepted","next_action":null}]

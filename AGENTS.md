@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- GreenChef UI lives in src/greenchef and is mounted at / by src/routes/index.tsx; it is a client-state demo with mock data (no backend) — ported from an AI Studio archive.
