@@ -11,7 +11,14 @@ import { ScannerScreen } from './components/ScannerScreen';
 import { SafetyCheckScreen } from './components/SafetyCheckScreen';
 import { PantryScreen } from './components/PantryScreen';
 import { RecipeChatScreen } from './components/RecipeChatScreen';
-import { Smartphone, Monitor } from 'lucide-react';
+import { Smartphone, Monitor, Heart, History, LogIn, LogOut } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { useServerFn } from '@tanstack/react-start';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { toast } from 'sonner';
+import { listarPlantas, submeterPedido, alternarFavorita } from '@/lib/greenchef.functions';
+import { supabase } from '@/integrations/supabase/client';
+import { useSessao } from './useSessao';
 import { sound } from './utils/audio';
 
 export default function GreenChefApp() {
@@ -20,24 +27,27 @@ export default function GreenChefApp() {
   const [recipe, setRecipe] = useState<RecipeData>(INITIAL_RECIPE);
   const [outdoorMode, setOutdoorMode] = useState<boolean>(false);
   const [phoneFrame, setPhoneFrame] = useState<boolean>(true);
+  const [receitaId, setReceitaId] = useState<string | null>(null);
+  const [favorita, setFavorita] = useState(false);
+  const [aGuardar, setAGuardar] = useState(false);
+  const { user } = useSessao();
+  const navigate = useNavigate();
+  const fetchPlantas = useServerFn(listarPlantas);
+  const submeter = useServerFn(submeterPedido);
+  const alternarFav = useServerFn(alternarFavorita);
+  const { data: plantas } = useQuery({ queryKey: ['plantas'], queryFn: () => fetchPlantas() });
+  const obterPlanta = (type: PlantType): PlantData =>
+    plantas?.find(p => p.id === type) ?? (type === 'SAFE_DANDELION' ? SAFE_DANDELION : TOXIC_HEMLOCK);
 
   // Handle Plant Selection from Scanner
   const handleSelectPlant = (type: PlantType) => {
-    if (type === 'SAFE_DANDELION') {
-      setSelectedPlant(SAFE_DANDELION);
-    } else {
-      setSelectedPlant(TOXIC_HEMLOCK);
-    }
+    setSelectedPlant(obterPlanta(type));
     setCurrentScreen('SAFETY_CHECK');
   };
 
   // Switch simulation on Safety Check screen
   const handleSwitchSimulation = (toSafe: boolean) => {
-    if (toSafe) {
-      setSelectedPlant(SAFE_DANDELION);
-    } else {
-      setSelectedPlant(TOXIC_HEMLOCK);
-    }
+    setSelectedPlant(obterPlanta(toSafe ? 'SAFE_DANDELION' : 'TOXIC_HEMLOCK'));
     setCurrentScreen('SAFETY_CHECK');
   };
 
@@ -47,26 +57,42 @@ export default function GreenChefApp() {
   };
 
   // Generate recipe from pantry ingredients
-  const handleGenerateRecipe = (ingredients: string[]) => {
-    // If user added specific ingredients, make sure wild dandelion is highlighted
-    setRecipe(prev => ({
-      ...prev,
-      ingredients: [
-        { id: '1', name: 'Ovos de campo', amount: '3 unidades', isWild: false },
-        { id: '2', name: 'Batatas', amount: '2 médias (cortadas em rodelas)', isWild: false },
-        { id: '3', name: 'Dente-de-Leão forrageado', amount: '1 molho fresco (folhas tenras)', isWild: true },
-        { id: '4', name: 'Azeite virgem extra', amount: '2 colheres de sopa', isWild: false },
-        ...ingredients
-          .filter(i => !['ovos', 'batatas', 'azeite'].includes(i.toLowerCase()))
-          .map((item, idx) => ({
-            id: `custom-${idx}`,
-            name: item,
-            amount: 'A gosto',
-            isWild: false
-          }))
-      ]
-    }));
-    setCurrentScreen('RECIPE_CHAT');
+  const handleGenerateRecipe = async (ingredients: string[]) => {
+    if (!user) {
+      toast.info('Entre na sua conta para gerar e guardar a receita.');
+      navigate({ to: '/auth' });
+      return;
+    }
+    setAGuardar(true);
+    try {
+      const r = await submeter({ data: { plantaCodigo: selectedPlant.id, ingredientes: ingredients, responsabilidadeConfirmada: true } });
+      setRecipe(r);
+      setReceitaId(r.id);
+      setFavorita(r.favorita);
+      setCurrentScreen('RECIPE_CHAT');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível gerar a receita.');
+    } finally {
+      setAGuardar(false);
+    }
+  };
+
+  const handleFavorita = async () => {
+    if (!receitaId) return;
+    const nova = !favorita;
+    setFavorita(nova);
+    try {
+      await alternarFav({ data: { id: receitaId, favorita: nova } });
+      toast.success(nova ? 'Guardada nos favoritos.' : 'Removida dos favoritos.');
+    } catch {
+      setFavorita(!nova);
+      toast.error('Não foi possível atualizar a favorita.');
+    }
+  };
+
+  const handleSair = async () => {
+    await supabase.auth.signOut();
+    toast.success('Sessão terminada.');
   };
 
   // Full reset back to start
@@ -75,6 +101,8 @@ export default function GreenChefApp() {
     setCurrentScreen('SCANNER');
     setSelectedPlant(SAFE_DANDELION);
     setRecipe(INITIAL_RECIPE);
+    setReceitaId(null);
+    setFavorita(false);
   };
 
   return (
@@ -90,6 +118,19 @@ export default function GreenChefApp() {
         outdoorMode={outdoorMode}
         onToggleOutdoorMode={() => setOutdoorMode(!outdoorMode)}
       />
+
+      <div className="w-full max-w-4xl mx-auto px-4 pt-2 flex items-center justify-end gap-3 text-xs text-slate-700">
+        {user ? (
+          <>
+            <span className="hidden sm:inline">{user.email}</span>
+            <Link to="/historico" className="flex items-center gap-1 font-semibold text-emerald-800"><History className="w-3.5 h-3.5" /> Histórico</Link>
+            <button onClick={handleSair} className="flex items-center gap-1"><LogOut className="w-3.5 h-3.5" /> Sair</button>
+          </>
+        ) : (
+          <Link to="/auth" className="flex items-center gap-1 font-semibold text-emerald-800"><LogIn className="w-3.5 h-3.5" /> Entrar</Link>
+        )}
+      </div>
+      {aGuardar && <p className="text-center text-xs text-emerald-800 pt-1">A guardar a receita…</p>}
 
       {/* Main Viewport Container */}
       <main className="flex-1 flex flex-col items-center justify-start p-2 sm:p-4">
@@ -136,6 +177,14 @@ export default function GreenChefApp() {
               />
             )}
 
+            {currentScreen === 'RECIPE_CHAT' && receitaId && (
+              <div className="px-4 pb-2 flex justify-end">
+                <button onClick={handleFavorita} className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-emerald-200 text-emerald-800">
+                  <Heart className={`w-4 h-4 ${favorita ? 'fill-emerald-600 text-emerald-600' : ''}`} />
+                  {favorita ? 'Favorita' : 'Guardar nos favoritos'}
+                </button>
+              </div>
+            )}
             {currentScreen === 'RECIPE_CHAT' && (
               <RecipeChatScreen
                 recipe={recipe}
