@@ -8,6 +8,13 @@
       "when": 1795360031579,
       "tag": "0000_greenchef_persistencia",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795360801152,
+      "tag": "0001_plantas_so_autenticados",
+      "breakpoints": true
     }
   ]
 }

@@ -32,24 +32,13 @@ function paraPlantData(r: PlantaRow): PlantData & { dbId: string } {
   };
 }
 
-export const listarPlantas = createServerFn({ method: "GET" }).handler(async () => {
-  const { createClient } = await import("@supabase/supabase-js");
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"]!;
-  const sb = createClient(process.env["SUPABASE_URL"]!, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
+export const listarPlantas = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase.from("plantas").select("*");
+    if (error) throw new Error("Não foi possível carregar as plantas.");
+    return (data as PlantaRow[]).map(paraPlantData);
   });
-  const { data, error } = await sb.from("plantas").select("*");
-  if (error) throw new Error("Não foi possível carregar as plantas.");
-  return (data as PlantaRow[]).map(paraPlantData);
-});
 
 const dificuldadeTexto = { FACIL: "Fácil", MEDIA: "Média", DIFICIL: "Difícil" } as const;
 

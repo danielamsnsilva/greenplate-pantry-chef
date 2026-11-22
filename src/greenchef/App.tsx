@@ -35,7 +35,7 @@ export default function GreenChefApp() {
   const fetchPlantas = useServerFn(listarPlantas);
   const submeter = useServerFn(submeterPedido);
   const alternarFav = useServerFn(alternarFavorita);
-  const { data: plantas } = useQuery({ queryKey: ['plantas'], queryFn: () => fetchPlantas() });
+  const { data: plantas } = useQuery({ queryKey: ['plantas', user?.id], queryFn: () => fetchPlantas(), enabled: !!user });
   const obterPlanta = (type: PlantType): PlantData =>
     plantas?.find(p => p.id === type) ?? (type === 'SAFE_DANDELION' ? SAFE_DANDELION : TOXIC_HEMLOCK);
 
