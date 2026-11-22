@@ -15,6 +15,13 @@
       "when": 1795360801152,
       "tag": "0001_plantas_so_autenticados",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795361404009,
+      "tag": "0002_plantas_identificadas_por_ia",
+      "breakpoints": true
     }
   ]
 }

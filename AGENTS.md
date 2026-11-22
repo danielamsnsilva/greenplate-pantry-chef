@@ -30,3 +30,4 @@ use the editor.
 <!-- LOVABLE:END -->
 
 - GreenChef UI lives in src/greenchef, mounted at / ; persistence follows the user's class diagram (plantas, pedidos_receita, receitas, registos_auditoria, perfis) via server functions in src/lib/greenchef.functions.ts, with pure business rules in src/greenchef/regras.ts so they stay testable.
+- AI calls (plant ID, recipe generation, chef chat) go through @lovable.dev/ai-gateway in src/lib/ia.server.ts with one shared model constant; AI output is always re-validated server-side (zod + regras.ts safety rules) because the model's JSON is untrusted.

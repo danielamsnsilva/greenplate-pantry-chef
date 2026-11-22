@@ -75,6 +75,7 @@ export type Database = {
           aviso_critico: string | null
           caracteristicas_botanicas: string[]
           codigo: string
+          criada_por: string | null
           estado_seguranca: Database["public"]["Enums"]["estado_seguranca"]
           id: string
           imagem_url: string
@@ -89,6 +90,7 @@ export type Database = {
           aviso_critico?: string | null
           caracteristicas_botanicas?: string[]
           codigo: string
+          criada_por?: string | null
           estado_seguranca?: Database["public"]["Enums"]["estado_seguranca"]
           id?: string
           imagem_url?: string
@@ -103,6 +105,7 @@ export type Database = {
           aviso_critico?: string | null
           caracteristicas_botanicas?: string[]
           codigo?: string
+          criada_por?: string | null
           estado_seguranca?: Database["public"]["Enums"]["estado_seguranca"]
           id?: string
           imagem_url?: string

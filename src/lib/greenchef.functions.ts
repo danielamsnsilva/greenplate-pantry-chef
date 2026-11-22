@@ -1,23 +1,24 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { validarPedido } from "@/greenchef/regras";
+import { validarPedido, garantirAvisoTermico } from "@/greenchef/regras";
+import { pedirJson } from "./ia.server";
 import { INITIAL_RECIPE } from "@/greenchef/data/mockData";
 import type { PlantData, RecipeData } from "@/greenchef/types";
 import type { Json } from "@/integrations/supabase/types";
 const asJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Json;
 
-type PlantaRow = {
+export type PlantaRow = {
   id: string; codigo: string; nome_comum: string; nome_cientifico: string; nivel_confianca: number;
   estado_seguranca: string; regra_termica_obrigatoria: string | null; selo_toxicidade: string;
   aviso_critico: string | null; requisito_preparacao: string | null; caracteristicas_botanicas: string[]; imagem_url: string;
 };
 
-function paraPlantData(r: PlantaRow): PlantData & { dbId: string } {
+export function paraPlantData(r: PlantaRow): PlantData & { dbId: string } {
   const toxica = r.estado_seguranca === "TOXICA";
   return {
     dbId: r.id,
-    id: r.codigo as PlantData["id"],
+    id: r.codigo,
     name: r.nome_comum,
     scientificName: r.nome_cientifico,
     isToxic: toxica,
@@ -44,7 +45,7 @@ const dificuldadeTexto = { FACIL: "Fácil", MEDIA: "Média", DIFICIL: "Difícil"
 
 export type ReceitaGuardada = RecipeData & { id: string; favorita: boolean; criadaEm: string; avisoTermico: string | null };
 
-function paraReceita(r: {
+export function paraReceita(r: {
   id: string; titulo: string; subtitulo: string; tempo_preparacao_min: number; dificuldade: keyof typeof dificuldadeTexto;
   ingredientes_formatados: unknown; passos_confeccao: unknown; guardada_favoritos: boolean; imagem_url: string;
   created_at: string; aviso_termico_destacado: string | null;
@@ -87,27 +88,46 @@ export const submeterPedido = createServerFn({ method: "POST" })
     }).select("id").single();
     if (e1 || !pedido) throw new Error("Não foi possível guardar o pedido.");
 
-    // gerarReceita: modelo de exemplo (sem IA por agora)
-    const base = INITIAL_RECIPE;
-    const ingredientes = [
-      ...base.ingredients,
-      ...data.ingredientes
-        .filter((i) => !["ovos", "batatas", "azeite"].includes(i.toLowerCase()))
-        .map((name, idx) => ({ id: `custom-${idx}`, name, amount: "A gosto", isWild: false })),
-    ];
-    const prompt = `Gerar receita com ${planta.nome_comum} (${planta.estado_seguranca}) e: ${data.ingredientes.join(", ")}. Regra térmica: ${planta.regra_termica_obrigatoria ?? "n/a"}`;
-    const resposta = { modelo: "mock", titulo: base.title, ingredientes, passos: base.steps };
+    // gerarReceita via IA
+    const sistema = `És o Chef Botânico do GreenChef. Crias receitas seguras em português de Portugal com uma planta silvestre e ingredientes da despensa.
+Responde APENAS com JSON: {"titulo":string,"subtitulo":string,"tempoPreparacaoMin":number,"dificuldade":"FACIL"|"MEDIA"|"DIFICIL","porcoes":string,"isInfusaoBase":boolean,
+"ingredientes":[{"name":string,"amount":string,"isWild":boolean}],"passos":[{"instruction":string,"detail"?:string}]}
+Regras: a planta silvestre é obrigatória e marcada isWild=true; usa só ingredientes indicados mais básicos (sal, pimenta, água); nunca sugiras consumo cru se houver regra térmica.`;
+    const prompt = `Planta: ${planta.nome_comum} (${planta.nome_cientifico}). Estado: ${planta.estado_seguranca}.
+Regra térmica obrigatória: ${planta.regra_termica_obrigatoria ?? "nenhuma"}.
+Preparação: ${planta.requisito_preparacao ?? "-"}.
+Ingredientes disponíveis: ${data.ingredientes.join(", ") || "nenhum extra"}.`;
+    const { json, bruto } = await pedirJson(sistema, prompt);
+    const esquema = z.object({
+      titulo: z.string().min(1).max(160),
+      subtitulo: z.string().max(400).default(""),
+      tempoPreparacaoMin: z.coerce.number().int().min(1).max(600).catch(20),
+      dificuldade: z.enum(["FACIL", "MEDIA", "DIFICIL"]).catch("FACIL"),
+      isInfusaoBase: z.boolean().catch(false),
+      ingredientes: z.array(z.object({ name: z.string().max(120), amount: z.string().max(120).catch("A gosto"), isWild: z.boolean().catch(false) })).min(1).max(40),
+      passos: z.array(z.object({ instruction: z.string().max(800), detail: z.string().max(800).optional() })).min(1).max(30),
+    });
+    const parsed = esquema.safeParse(json);
+    if (!parsed.success) throw new Error("A IA devolveu uma receita incompleta. Tente novamente.");
+    const g = parsed.data;
+    const ingredientes = g.ingredientes.map((i, idx) => ({ id: String(idx + 1), ...i }));
+    const passos = garantirAvisoTermico(
+      g.passos.map((p, i) => ({ number: i + 1, instruction: p.instruction, isCriticalSafety: false, ...(p.detail ? { detail: p.detail } : {}) })),
+      planta.regra_termica_obrigatoria,
+    );
+    const base = { ...INITIAL_RECIPE, title: g.titulo, subtitle: g.subtitulo, imageUrl: planta.imagem_url || INITIAL_RECIPE.imageUrl };
+    const resposta = { modelo: "google/gemini-3.8-flash", bruto };
 
     const { data: receita, error: e2 } = await supabase.from("receitas").insert({
       utilizador_id: userId, pedido_id: pedido.id, titulo: base.title, subtitulo: base.subtitle,
-      tempo_preparacao_min: 20, dificuldade: "FACIL", ingredientes_formatados: asJson(ingredientes),
-      passos_confeccao: asJson(base.steps), aviso_termico_destacado: planta.regra_termica_obrigatoria,
-      is_infusao_base: false, imagem_url: base.imageUrl,
+      tempo_preparacao_min: g.tempoPreparacaoMin, dificuldade: g.dificuldade, ingredientes_formatados: asJson(ingredientes),
+      passos_confeccao: asJson(passos), aviso_termico_destacado: planta.regra_termica_obrigatoria,
+      is_infusao_base: g.isInfusaoBase, imagem_url: base.imageUrl,
     }).select("*").single();
     if (e2 || !receita) throw new Error("Não foi possível guardar a receita.");
 
     const { error: e3 } = await supabase.from("registos_auditoria").insert({
-      pedido_id: pedido.id, prompt_enviado: prompt, resposta_bruta_llm: asJson(resposta),
+      pedido_id: pedido.id, prompt_enviado: `${sistema}\n---\n${prompt}`, resposta_bruta_llm: asJson(resposta),
     });
     if (e3) console.error("auditoria", e3);
 

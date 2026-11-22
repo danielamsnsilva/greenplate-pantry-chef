@@ -3,7 +3,7 @@ export type AppScreen = 'SCANNER' | 'SAFETY_CHECK' | 'PANTRY' | 'RECIPE_CHAT';
 export type PlantType = 'SAFE_DANDELION' | 'TOXIC_HEMLOCK';
 
 export interface PlantData {
-  id: PlantType;
+  id: string;
   name: string;
   scientificName: string;
   isToxic: boolean;

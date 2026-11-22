@@ -17,6 +17,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import { listarPlantas, submeterPedido, alternarFavorita } from '@/lib/greenchef.functions';
+import { identificarPlanta, conversarChef } from '@/lib/ia.functions';
 import { supabase } from '@/integrations/supabase/client';
 import { useSessao } from './useSessao';
 import { sound } from './utils/audio';
@@ -35,6 +36,29 @@ export default function GreenChefApp() {
   const fetchPlantas = useServerFn(listarPlantas);
   const submeter = useServerFn(submeterPedido);
   const alternarFav = useServerFn(alternarFavorita);
+  const identificar = useServerFn(identificarPlanta);
+  const conversar = useServerFn(conversarChef);
+
+  const handleIdentificar = async (imagem: string, preview: string): Promise<string | null> => {
+    if (!user) {
+      navigate({ to: '/auth' });
+      return 'Entre na sua conta para identificar plantas com IA.';
+    }
+    try {
+      const r = await identificar({ data: { imagem } });
+      if (!r.reconhecida) return r.motivo;
+      setSelectedPlant({ ...r.planta, imageUrl: r.planta.imageUrl || preview });
+      setCurrentScreen('SAFETY_CHECK');
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Não foi possível identificar a planta.';
+    }
+  };
+
+  const handlePerguntar = async (historico: { autor: 'user' | 'chef'; texto: string }[]) => {
+    if (!receitaId) throw new Error('Guarde a receita primeiro.');
+    return conversar({ data: { receitaId, mensagens: historico } });
+  };
   const { data: plantas } = useQuery({ queryKey: ['plantas', user?.id], queryFn: () => fetchPlantas(), enabled: !!user });
   const obterPlanta = (type: PlantType): PlantData =>
     plantas?.find(p => p.id === type) ?? (type === 'SAFE_DANDELION' ? SAFE_DANDELION : TOXIC_HEMLOCK);
@@ -130,7 +154,7 @@ export default function GreenChefApp() {
           <Link to="/auth" className="flex items-center gap-1 font-semibold text-emerald-800"><LogIn className="w-3.5 h-3.5" /> Entrar</Link>
         )}
       </div>
-      {aGuardar && <p className="text-center text-xs text-emerald-800 pt-1">A guardar a receita…</p>}
+      {aGuardar && <p className="text-center text-xs text-emerald-800 pt-1">O Chef está a criar a receita com IA…</p>}
 
       {/* Main Viewport Container */}
       <main className="flex-1 flex flex-col items-center justify-start p-2 sm:p-4">
@@ -155,6 +179,7 @@ export default function GreenChefApp() {
             {currentScreen === 'SCANNER' && (
               <ScannerScreen
                 onSelectPlant={handleSelectPlant}
+                onIdentificar={handleIdentificar}
                 outdoorMode={outdoorMode}
               />
             )}
@@ -189,6 +214,7 @@ export default function GreenChefApp() {
               <RecipeChatScreen
                 recipe={recipe}
                 onUpdateRecipe={setRecipe}
+                onPerguntar={handlePerguntar}
                 onResetAll={handleReset}
                 outdoorMode={outdoorMode}
               />

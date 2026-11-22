@@ -15,3 +15,32 @@ describe("validarPedido", () => {
     expect(validarPedido({ estadoSeguranca: "SEGURA_COM_RESTRICOES", responsabilidadeConfirmada: true }).valido).toBe(true);
   });
 });
+
+import { normalizarEstado, garantirAvisoTermico } from "./regras";
+
+describe("normalizarEstado", () => {
+  it("confiança abaixo de 70 fica DESCONHECIDA", () => {
+    expect(normalizarEstado("SEGURA", 69)).toBe("DESCONHECIDA");
+  });
+  it("várias plantas na imagem fica DESCONHECIDA", () => {
+    expect(normalizarEstado("SEGURA", 95, true)).toBe("DESCONHECIDA");
+  });
+  it("mantém TOXICA com confiança alta", () => {
+    expect(normalizarEstado("toxica", 90)).toBe("TOXICA");
+  });
+});
+
+describe("garantirAvisoTermico", () => {
+  it("coloca a regra térmica no passo 1 mesmo que a IA a omita", () => {
+    const r = garantirAvisoTermico([{ number: 1, instruction: "Bater ovos", isCriticalSafety: false }], "Ferver 5 minutos");
+    expect(r[0]?.isCriticalSafety).toBe(true);
+    expect(r[0]?.instruction).toContain("Ferver 5 minutos");
+    expect(r[1]?.number).toBe(2);
+  });
+});
+
+describe("confiança em fração", () => {
+  it("0.99 conta como 99%", () => {
+    expect(normalizarEstado("SEGURA", 0.99)).toBe("SEGURA");
+  });
+});

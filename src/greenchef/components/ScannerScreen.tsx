@@ -2,16 +2,34 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Camera, Zap, RefreshCw, CheckCircle2, AlertTriangle, Sparkles, ChevronDown, ChevronUp, Image as ImageIcon, Crosshair, AlertCircle, Layers } from 'lucide-react';
 import { PlantType } from '../types';
 import { sound } from '../utils/audio';
+import { toast } from 'sonner';
+
+/** Converte qualquer imagem (URL ou data URL) num JPEG reduzido para enviar à IA. */
+async function prepararImagem(src: string): Promise<string> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = src;
+  await img.decode();
+  const escala = Math.min(1, 1024 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * escala);
+  c.height = Math.round(img.height * escala);
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
 
 interface ScannerScreenProps {
   onSelectPlant: (plantType: PlantType) => void;
+  onIdentificar: (imagem: string, preview: string) => Promise<string | null>;
   outdoorMode: boolean;
 }
 
 export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   onSelectPlant,
+  onIdentificar,
   outdoorMode
 }) => {
+  const [iaEmCurso, setIaEmCurso] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [analysisStage, setAnalysisStage] = useState('A iniciar calibração ótica...');
@@ -42,6 +60,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       } else if (analysisProgress < 95) {
         setAnalysisStage('A validar inflorescência e margem foliar...');
         timer = setTimeout(() => setAnalysisProgress(prev => prev + 15), 400);
+      } else if (iaEmCurso) {
+        setAnalysisStage('A consultar a IA botânica...');
       } else {
         setAnalysisStage('Identificação botânica concluída!');
         timer = setTimeout(() => {
@@ -51,15 +71,32 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       }
     }
     return () => clearTimeout(timer);
-  }, [isAnalyzing, analysisProgress]);
+  }, [isAnalyzing, analysisProgress, iaEmCurso]);
 
   const handleCapture = () => {
     sound.playShutter();
     setCameraShutterEffect(true);
     setTimeout(() => setCameraShutterEffect(false), 200);
 
+    void analisarComIA(previewImage);
+  };
+
+  const analisarComIA = async (src: string) => {
+    setIaEmCurso(true);
     setIsAnalyzing(true);
     setAnalysisProgress(10);
+    let erro: string | null = null;
+    try {
+      erro = await onIdentificar(await prepararImagem(src), src);
+    } catch {
+      erro = 'Não foi possível ler a imagem.';
+    }
+    setIaEmCurso(false);
+    setIsAnalyzing(false);
+    if (erro) {
+      sound.playDanger();
+      toast.error(erro);
+    }
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -72,8 +109,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         sound.playShutter();
         setCameraShutterEffect(true);
         setTimeout(() => setCameraShutterEffect(false), 200);
-        setIsAnalyzing(true);
-        setAnalysisProgress(10);
+        void analisarComIA(reader.result);
       }
     };
     reader.readAsDataURL(file);

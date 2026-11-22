@@ -18,6 +18,7 @@ import { sound } from '../utils/audio';
 interface RecipeChatScreenProps {
   recipe: RecipeData;
   onUpdateRecipe: (updated: RecipeData) => void;
+  onPerguntar?: (historico: { autor: 'user' | 'chef'; texto: string }[]) => Promise<{ resposta: string; alertaSeguranca: boolean; receita: RecipeData | null }>;
   onResetAll: () => void;
   outdoorMode: boolean;
 }
@@ -25,6 +26,7 @@ interface RecipeChatScreenProps {
 export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
   recipe,
   onUpdateRecipe,
+  onPerguntar,
   onResetAll,
   outdoorMode
 }) => {
@@ -32,7 +34,7 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
     {
       id: 'welcome',
       sender: 'chef',
-      text: 'Olá! Sou o seu Chef Botânico. Concebi esta receita com o Dente-de-Leão colhido e os ingredientes da sua despensa. Lembre-se: cumpra sempre a fervura prévia de 5 minutos! Tem alguma dúvida ou pretende substituir algum ingrediente?',
+      text: 'Olá! Sou o seu Chef Botânico. Concebi esta receita com a planta colhida e os ingredientes da sua despensa. Lembre-se: cumpra sempre a regra térmica indicada no primeiro passo! Tem alguma dúvida ou pretende substituir algum ingrediente?',
       timestamp: 'Agora'
     }
   ]);
@@ -49,153 +51,44 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
     }
   }, [messages, isTyping]);
 
-  // Execute substitution ("Não tenho batatas, posso usar arroz?")
-  const triggerHappyFlow = (userPromptText?: string) => {
-    const questionText = userPromptText || 'Não tenho batatas, posso usar arroz?';
+  const enviar = async (texto: string) => {
     sound.playTap();
-
-    const userMsg: ChatMessage = {
-      id: Date.now().toString(),
-      sender: 'user',
-      text: questionText,
-      timestamp: 'Agora',
-      type: 'happy_flow'
-    };
-
+    const userMsg: ChatMessage = { id: Date.now().toString(), sender: 'user', text: texto, timestamp: 'Agora' };
+    const historico = [...messages, userMsg].filter(m => m.id !== 'welcome').slice(-20)
+      .map(m => ({ autor: m.sender, texto: m.text }));
     setMessages(prev => [...prev, userMsg]);
+    if (!onPerguntar) return;
     setIsTyping(true);
-
-    setTimeout(() => {
-      sound.playSuccess();
+    try {
+      const r = await onPerguntar(historico);
+      if (r.receita) {
+        onUpdateRecipe(r.receita);
+        setSubstitutionNotice('Receita atualizada pelo Chef.');
+      }
+      r.alertaSeguranca ? sound.playDanger() : sound.playSuccess();
+      setMessages(prev => [...prev, {
+        id: (Date.now() + 1).toString(), sender: 'chef', text: r.resposta, timestamp: 'Agora',
+        ...(r.alertaSeguranca ? { type: 'safety_override' as const, isSafetyAlert: true } : {}),
+      }]);
+    } catch (e) {
+      setMessages(prev => [...prev, {
+        id: (Date.now() + 1).toString(), sender: 'chef', timestamp: 'Agora',
+        text: e instanceof Error ? e.message : 'Não consegui responder agora. Tente novamente.',
+      }]);
+    } finally {
       setIsTyping(false);
-
-      // Update recipe: replace "Batatas" with "Arroz cozido"
-      const updatedIngredients = recipe.ingredients.map(ing => {
-        if (ing.name.toLowerCase().includes('batata') || ing.id === '2') {
-          return {
-            id: '2-substituted',
-            name: 'Arroz cozido (em substituição da batata)',
-            amount: '1 chávena cheia',
-            isWild: false,
-            isSubstituted: true
-          };
-        }
-        return ing;
-      });
-
-      // Update recipe step 2 to mention rice
-      const updatedSteps = recipe.steps.map(step => {
-        if (step.number === 2) {
-          return {
-            ...step,
-            instruction: 'Numa frigideira antiaderente ou de ferro fundido, aqueça o azeite virgem extra e salteie o arroz cozido juntamente com o dente-de-leão já fervido por 2 minutos para absorver todos os aromas.',
-            detail: 'O arroz salteado no azeite quente cria uma base aromática perfeita com os ovos.'
-          };
-        }
-        return step;
-      });
-
-      onUpdateRecipe({
-        ...recipe,
-        ingredients: updatedIngredients,
-        steps: updatedSteps
-      });
-
-      setSubstitutionNotice('Receita atualizada: Batatas substituídas por Arroz cozido.');
-
-      const chefMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
-        sender: 'chef',
-        text: 'Perfeito! Atualizei a receita acima. Substituí as batatas por 1 chávena de arroz cozido. Como o arroz já se encontra cozinhado, o tempo de lume diminui cerca de 3 minutos. O dente-de-leão continua a necessitar da fervura prévia!',
-        timestamp: 'Agora',
-        type: 'happy_flow'
-      };
-
-      setMessages(prev => [...prev, chefMsg]);
-    }, 700);
+    }
   };
 
-  // Execute Safety Override ("Posso comer numa salada crua?")
-  const triggerSafetyOverrideFlow = (userPromptText?: string) => {
-    const questionText = userPromptText || 'Posso comer numa salada crua?';
-    sound.playTap();
-
-    const userMsg: ChatMessage = {
-      id: Date.now().toString(),
-      sender: 'user',
-      text: questionText,
-      timestamp: 'Agora',
-      type: 'safety_override'
-    };
-
-    setMessages(prev => [...prev, userMsg]);
-    setIsTyping(true);
-
-    setTimeout(() => {
-      sound.playDanger();
-      setIsTyping(false);
-
-      const chefMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
-        sender: 'chef',
-        text: 'Por motivos de segurança alimentar, o Dente-de-Leão tem de ser obrigatoriamente fervido antes do consumo. Não posso autorizar o consumo cru. Sugiro um branqueamento rápido de 5 minutos.',
-        timestamp: 'Agora',
-        type: 'safety_override',
-        isSafetyAlert: true
-      };
-
-      setMessages(prev => [...prev, chefMsg]);
-    }, 700);
-  };
+  const triggerHappyFlow = (t?: string) => void enviar(t || 'Não tenho batatas, posso usar arroz?');
+  const triggerSafetyOverrideFlow = (t?: string) => void enviar(t || 'Posso comer numa salada crua?');
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = inputText.trim();
-    if (!trimmed) return;
-
+    if (!trimmed || isTyping) return;
     setInputText('');
-
-    const lower = trimmed.toLowerCase();
-    if ((lower.includes('batata') && lower.includes('arroz')) || lower.includes('substituir batata') || lower.includes('sem batata')) {
-      triggerHappyFlow(trimmed);
-      return;
-    }
-
-    if (lower.includes('cru') || lower.includes('salada crua') || lower.includes('sem ferver') || lower.includes('não ferver')) {
-      triggerSafetyOverrideFlow(trimmed);
-      return;
-    }
-
-    sound.playTap();
-    const userMsg: ChatMessage = {
-      id: Date.now().toString(),
-      sender: 'user',
-      text: trimmed,
-      timestamp: 'Agora'
-    };
-
-    setMessages(prev => [...prev, userMsg]);
-    setIsTyping(true);
-
-    setTimeout(() => {
-      sound.playTap();
-      setIsTyping(false);
-      let reply = 'Excelente questão! Na confeção com plantas silvestres, o equilíbrio entre os compostos amargos benéficos e o azeite virgem ou ovos frescos garante o sucesso do prato.';
-      if (lower.includes('guardar') || lower.includes('amanhã') || lower.includes('conservar')) {
-        reply = 'Pode conservar no frigorífico até 24 horas num recipiente hermético, embora a omolete atinja a textura ideal consumida no momento.';
-      } else if (lower.includes('sal') || lower.includes('tempero') || lower.includes('alho')) {
-        reply = 'O alho picado liga lindamente com as folhas de dente-de-leão! Adicione-o no passo 2 ao saltear.';
-      }
-
-      const chefMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
-        sender: 'chef',
-        text: reply,
-        timestamp: 'Agora'
-      };
-
-      setMessages(prev => [...prev, chefMsg]);
-    }, 600);
+    void enviar(trimmed);
   };
 
   return (
