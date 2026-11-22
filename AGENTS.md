@@ -29,4 +29,4 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 
-- GreenChef UI lives in src/greenchef and is mounted at / by src/routes/index.tsx; it is a client-state demo with mock data (no backend) — ported from an AI Studio archive.
+- GreenChef UI lives in src/greenchef, mounted at / ; persistence follows the user's class diagram (plantas, pedidos_receita, receitas, registos_auditoria, perfis) via server functions in src/lib/greenchef.functions.ts, with pure business rules in src/greenchef/regras.ts so they stay testable.
