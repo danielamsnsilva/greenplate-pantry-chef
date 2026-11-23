@@ -5,22 +5,25 @@ import { sound } from '../utils/audio';
 import { toast } from 'sonner';
 
 /** Converte qualquer imagem (URL ou data URL) num JPEG reduzido para enviar à IA. */
-async function prepararImagem(src: string): Promise<string> {
+export type CaixaIA = { nome: string; y0: number; x0: number; y1: number; x1: number };
+export type ResultadoIA = { erro: string | null; caixas: CaixaIA[]; rotulo?: string; continuar?: () => void };
+
+export async function prepararImagem(src: string, max = 1024, qualidade = 0.85): Promise<string> {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.src = src;
   await img.decode();
-  const escala = Math.min(1, 1024 / Math.max(img.width, img.height));
+  const escala = Math.min(1, max / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
   c.width = Math.round(img.width * escala);
   c.height = Math.round(img.height * escala);
   c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.85);
+  return c.toDataURL('image/jpeg', qualidade);
 }
 
 interface ScannerScreenProps {
   onSelectPlant: (plantType: PlantType) => void;
-  onIdentificar: (imagem: string, preview: string) => Promise<string | null>;
+  onIdentificar: (imagem: string) => Promise<ResultadoIA>;
   outdoorMode: boolean;
 }
 
@@ -30,6 +33,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   outdoorMode
 }) => {
   const [iaEmCurso, setIaEmCurso] = useState(false);
+  const [resultadoIA, setResultadoIA] = useState<ResultadoIA | null>(null);
+  const [proporcao, setProporcao] = useState(0.75);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [analysisStage, setAnalysisStage] = useState('A iniciar calibração ótica...');
@@ -85,14 +90,18 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     setIaEmCurso(true);
     setIsAnalyzing(true);
     setAnalysisProgress(10);
-    let erro: string | null = null;
+    setResultadoIA(null);
+    let res: ResultadoIA;
     try {
-      erro = await onIdentificar(await prepararImagem(src), src);
+      res = await onIdentificar(await prepararImagem(src));
     } catch {
-      erro = 'Não foi possível ler a imagem.';
+      res = { erro: 'Não foi possível ler a imagem. Use uma foto JPEG ou PNG.', caixas: [] };
     }
     setIaEmCurso(false);
     setIsAnalyzing(false);
+    setResultadoIA(res);
+    const erro = res.erro;
+    if (!erro) sound.playSuccess();
     if (erro) {
       sound.playDanger();
       toast.error(erro);
@@ -112,7 +121,9 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         void analisarComIA(reader.result);
       }
     };
+    reader.onerror = () => toast.error('Não foi possível abrir a imagem da galeria.');
     reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleChooseSimulation = (type: PlantType | 'AMBIGUOUS_PLANTS') => {
@@ -189,6 +200,51 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           : 'border-slate-800 bg-slate-950'
       }`}>
         {/* Background Plant Image */}
+        {resultadoIA ? (
+          <div className="absolute inset-0 z-20 bg-slate-950 flex items-center justify-center">
+            <div
+              className="relative"
+              style={proporcao >= 0.75 ? { width: '100%', aspectRatio: proporcao } : { height: '100%', aspectRatio: proporcao }}
+            >
+              <img
+                src={previewImage}
+                alt="Foto analisada pela IA"
+                onLoad={(e) => setProporcao(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || 0.75)}
+                className="absolute inset-0 w-full h-full select-none"
+              />
+              {resultadoIA.caixas.map((c, i) => {
+                const ok = !resultadoIA.erro;
+                return (
+                  <div
+                    key={i}
+                    className={`absolute border-2 rounded-lg ${ok ? 'border-emerald-400 bg-emerald-400/10' : 'border-amber-400 border-dashed bg-amber-400/10'}`}
+                    style={{ top: `${c.y0}%`, left: `${c.x0}%`, width: `${c.x1 - c.x0}%`, height: `${c.y1 - c.y0}%` }}
+                  >
+                    <span className={`absolute -top-5 left-0 whitespace-nowrap text-[10px] font-bold px-1.5 py-0.5 rounded-md text-white ${ok ? 'bg-emerald-600' : 'bg-amber-600'}`}>
+                      {ok && resultadoIA.rotulo ? resultadoIA.rotulo : c.nome || `Planta ${i + 1}`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="absolute bottom-3 inset-x-3 flex gap-2">
+              <button
+                onClick={() => setResultadoIA(null)}
+                className="flex-1 py-2.5 rounded-xl bg-white/90 text-slate-900 text-xs font-bold"
+              >
+                Nova foto
+              </button>
+              {resultadoIA.continuar && (
+                <button
+                  onClick={resultadoIA.continuar}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                >
+                  Continuar
+                </button>
+              )}
+            </div>
+          </div>
+        ) : null}
         <img
           src={previewImage}
           alt="Vista da planta silvestre para identificação"

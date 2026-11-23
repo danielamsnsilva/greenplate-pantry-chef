@@ -34,7 +34,7 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
   const [progress, setProgress] = useState(0);
 
   const plantName = plant?.name || 'Dente-de-Leão';
-  const thermalWarning = plant?.thermalWarning || 'Ferver durante 5 minutos antes de qualquer consumo alimentar.';
+  const thermalWarning = plant ? plant.thermalWarning?.trim() : 'Ferver durante 5 minutos antes de qualquer consumo alimentar.';
 
   // Simulated recipe generation steps
   useEffect(() => {
@@ -129,6 +129,7 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
         </div>
 
         {/* Correctly Positioned Thermal Alert */}
+        {thermalWarning && (
         <div className="mt-3 p-3 rounded-xl bg-amber-50/90 border border-amber-200/70 text-amber-950">
           <div className="flex items-start gap-2.5">
             <div className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5">
@@ -147,6 +148,7 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* 3. Pantry Ingredients Input & Selection */}

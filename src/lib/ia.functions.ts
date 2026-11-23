@@ -11,7 +11,9 @@ Analisa a foto e responde APENAS com JSON:
 {"nomeComum":string,"nomeCientifico":string,"confianca":number (percentagem 0-100),"variasPlantas":boolean,
 "estadoSeguranca":"SEGURA"|"SEGURA_COM_RESTRICOES"|"TOXICA"|"DESCONHECIDA",
 "regraTermica":string|null,"requisitoPreparacao":string|null,"avisoCritico":string,"selo":string,
-"caracteristicas":[string] (3-5 características visíveis na foto)}
+"caracteristicas":[string] (3-5 características visíveis na foto),
+"caixas":[{"nome":string,"caixa":[ymin,xmin,ymax,xmax]}] (uma caixa delimitadora por planta visível, coordenadas inteiras 0-1000 relativas à imagem)}
+variasPlantas=true só se houver duas ou mais plantas silvestres candidatas distintas em destaque; ignora relva, folhagem de fundo e várias folhas/flores da mesma planta. Inclui caixas só para essas plantas candidatas.
 Sê conservador: em dúvida entre espécie comestível e sósia tóxica, usa DESCONHECIDA. Português de Portugal.`;
 
 export const identificarPlanta = createServerFn({ method: "POST" })
@@ -37,22 +39,29 @@ export const identificarPlanta = createServerFn({ method: "POST" })
       avisoCritico: z.string().max(800).catch(""),
       selo: z.string().max(80).catch(""),
       caracteristicas: z.array(z.string().max(200)).max(8).catch([]),
+      caixas: z.array(z.unknown()).max(6).catch([]),
     }).parse(json);
+    const esquemaCaixa = z.object({ nome: z.string().max(120).catch(""), caixa: z.array(z.coerce.number().min(0).max(1000)).length(4) });
+    const caixas = r.caixas
+      .flatMap((c) => { const p = esquemaCaixa.safeParse(c); return p.success ? [p.data] : []; })
+      .map((c) => ({ nome: c.nome, y0: c.caixa[0]! / 10, x0: c.caixa[1]! / 10, y1: c.caixa[2]! / 10, x1: c.caixa[3]! / 10 }))
+      .filter((c) => c.y1 > c.y0 && c.x1 > c.x0);
+    const variasPlantas = r.variasPlantas || caixas.length > 1;
 
     r.confianca = Math.round(normalizarConfianca(r.confianca) * 10) / 10;
-    const estado = normalizarEstado(r.estadoSeguranca, r.confianca, r.variasPlantas);
+    const estado = normalizarEstado(r.estadoSeguranca, r.confianca, variasPlantas);
     if (estado === "DESCONHECIDA") {
       return {
         reconhecida: false as const,
-        motivo: r.variasPlantas ? "Há mais de uma planta na imagem. Centre apenas uma." : "Não foi possível identificar a planta com segurança. Tire outra foto com melhor luz.",
-        palpite: r.nomeComum,
+        motivo: variasPlantas ? "Há mais de uma planta na imagem. Centre apenas uma." : r.confianca < 98 ? `Confiança de ${r.confianca}% (mínimo 98%). Tire outra foto com melhor luz e enquadramento.` : "Não foi possível identificar a planta com segurança. Tire outra foto com melhor luz.",
+        palpite: r.nomeComum, confianca: r.confianca, caixas,
       };
     }
 
     const { supabase, userId } = context;
     if (r.nomeCientifico) {
       const { data: existente } = await supabase.from("plantas").select("*").ilike("nome_cientifico", r.nomeCientifico).maybeSingle();
-      if (existente) return { reconhecida: true as const, planta: { ...paraPlantData(existente as PlantaRow), confidenceScore: r.confianca } };
+      if (existente) return { reconhecida: true as const, caixas, planta: { ...paraPlantData(existente as PlantaRow), confidenceScore: r.confianca } };
     }
     const codigo = `IA_${(r.nomeCientifico || r.nomeComum).toUpperCase().replace(/[^A-Z0-9]+/g, "_").slice(0, 40)}_${crypto.randomUUID().slice(0, 6)}`;
     const selo = r.selo || (estado === "TOXICA" ? "TÓXICA · NÃO CONSUMIR" : r.regraTermica ? "COMESTÍVEL · REGRA TÉRMICA OBRIGATÓRIA" : "COMESTÍVEL");
@@ -63,7 +72,7 @@ export const identificarPlanta = createServerFn({ method: "POST" })
       caracteristicas_botanicas: r.caracteristicas, imagem_url: "", criada_por: userId,
     }).select("*").single();
     if (error || !nova) throw new Error("Não foi possível guardar a planta identificada.");
-    return { reconhecida: true as const, planta: paraPlantData(nova as PlantaRow) };
+    return { reconhecida: true as const, caixas, planta: paraPlantData(nova as PlantaRow) };
   });
 
 const SISTEMA_CHEF = `És o Chef Botânico do GreenChef e conversas com o utilizador sobre a receita atual, em português de Portugal, de forma breve e simpática.

@@ -19,14 +19,17 @@ describe("validarPedido", () => {
 import { normalizarEstado, garantirAvisoTermico } from "./regras";
 
 describe("normalizarEstado", () => {
-  it("confiança abaixo de 70 fica DESCONHECIDA", () => {
-    expect(normalizarEstado("SEGURA", 69)).toBe("DESCONHECIDA");
+  it("confiança abaixo de 98 fica DESCONHECIDA", () => {
+    expect(normalizarEstado("SEGURA", 97.9)).toBe("DESCONHECIDA");
+  });
+  it("confiança de exatamente 98 é aceite", () => {
+    expect(normalizarEstado("SEGURA", 98)).toBe("SEGURA");
   });
   it("várias plantas na imagem fica DESCONHECIDA", () => {
     expect(normalizarEstado("SEGURA", 95, true)).toBe("DESCONHECIDA");
   });
   it("mantém TOXICA com confiança alta", () => {
-    expect(normalizarEstado("toxica", 90)).toBe("TOXICA");
+    expect(normalizarEstado("toxica", 99)).toBe("TOXICA");
   });
 });
 

@@ -17,9 +17,9 @@ export const isSegura = (e: EstadoSeguranca) => e === "SEGURA" || e === "SEGURA_
 /** A IA pode devolver confiança como fração (0.99) ou percentagem (99). */
 export const normalizarConfianca = (c: number) => (c > 0 && c <= 1 ? c * 100 : c);
 
-/** Normaliza o estado devolvido pela IA; confiança baixa ou várias plantas => DESCONHECIDA. */
+/** Normaliza o estado devolvido pela IA; confiança < 98% ou várias plantas => DESCONHECIDA. */
 export function normalizarEstado(estado: unknown, confianca: number, variasPlantas = false): EstadoSeguranca {
-  if (variasPlantas || !(normalizarConfianca(confianca) >= 70)) return "DESCONHECIDA";
+  if (variasPlantas || !(normalizarConfianca(confianca) >= 98)) return "DESCONHECIDA";
   const e = String(estado ?? "").toUpperCase().trim();
   if (e === "SEGURA" || e === "SEGURA_COM_RESTRICOES" || e === "TOXICA") return e;
   return "DESCONHECIDA";

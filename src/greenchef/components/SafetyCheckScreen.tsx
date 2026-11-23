@@ -180,6 +180,7 @@ export const SafetyCheckScreen: React.FC<SafetyCheckScreenProps> = ({
       </div>
 
       {/* 4. Safety Warnings: Clean Thermal Notice */}
+      {plant.thermalWarning?.trim() && (
       <div className="mt-3.5 p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/70 text-amber-950">
         <div className="flex items-start gap-2.5">
           <div className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5">
@@ -195,6 +196,7 @@ export const SafetyCheckScreen: React.FC<SafetyCheckScreenProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* 5. Field Confirmation Criteria */}
       <div className="mt-4">

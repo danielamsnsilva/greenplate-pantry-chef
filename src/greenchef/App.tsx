@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { AppScreen, PlantType, PlantData, RecipeData } from './types';
 import { SAFE_DANDELION, TOXIC_HEMLOCK, INITIAL_RECIPE } from './data/mockData';
 import { Header } from './components/Header';
-import { ScannerScreen } from './components/ScannerScreen';
+import { ScannerScreen, prepararImagem, type ResultadoIA } from './components/ScannerScreen';
 import { SafetyCheckScreen } from './components/SafetyCheckScreen';
 import { PantryScreen } from './components/PantryScreen';
 import { RecipeChatScreen } from './components/RecipeChatScreen';
@@ -26,6 +26,7 @@ export default function GreenChefApp() {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('SCANNER');
   const [selectedPlant, setSelectedPlant] = useState<PlantData>(SAFE_DANDELION);
   const [recipe, setRecipe] = useState<RecipeData>(INITIAL_RECIPE);
+  const [fotoUtilizador, setFotoUtilizador] = useState<string | undefined>(undefined);
   const [outdoorMode, setOutdoorMode] = useState<boolean>(false);
   const [phoneFrame, setPhoneFrame] = useState<boolean>(true);
   const [receitaId, setReceitaId] = useState<string | null>(null);
@@ -39,19 +40,28 @@ export default function GreenChefApp() {
   const identificar = useServerFn(identificarPlanta);
   const conversar = useServerFn(conversarChef);
 
-  const handleIdentificar = async (imagem: string, preview: string): Promise<string | null> => {
+  const handleIdentificar = async (imagem: string): Promise<ResultadoIA> => {
     if (!user) {
       navigate({ to: '/auth' });
-      return 'Entre na sua conta para identificar plantas com IA.';
+      return { erro: 'Entre na sua conta para identificar plantas com IA.', caixas: [] };
     }
     try {
       const r = await identificar({ data: { imagem } });
-      if (!r.reconhecida) return r.motivo;
-      setSelectedPlant({ ...r.planta, imageUrl: r.planta.imageUrl || preview });
-      setCurrentScreen('SAFETY_CHECK');
-      return null;
+      if (!r.reconhecida) return { erro: r.motivo, caixas: r.caixas };
+      const foto = await prepararImagem(imagem, 640, 0.7);
+      const planta = { ...r.planta, imageUrl: r.planta.imageUrl || imagem };
+      return {
+        erro: null,
+        caixas: r.caixas,
+        rotulo: `${planta.scientificName} · ${planta.confidenceScore}%`,
+        continuar: () => {
+          setFotoUtilizador(foto);
+          setSelectedPlant(planta);
+          setCurrentScreen('SAFETY_CHECK');
+        },
+      };
     } catch (e) {
-      return e instanceof Error ? e.message : 'Não foi possível identificar a planta.';
+      return { erro: e instanceof Error ? e.message : 'Não foi possível identificar a planta.', caixas: [] };
     }
   };
 
@@ -65,6 +75,7 @@ export default function GreenChefApp() {
 
   // Handle Plant Selection from Scanner
   const handleSelectPlant = (type: PlantType) => {
+    setFotoUtilizador(undefined);
     setSelectedPlant(obterPlanta(type));
     setCurrentScreen('SAFETY_CHECK');
   };
@@ -89,7 +100,7 @@ export default function GreenChefApp() {
     }
     setAGuardar(true);
     try {
-      const r = await submeter({ data: { plantaCodigo: selectedPlant.id, ingredientes: ingredients, responsabilidadeConfirmada: true } });
+      const r = await submeter({ data: { plantaCodigo: selectedPlant.id, ingredientes: ingredients, responsabilidadeConfirmada: true, ...(fotoUtilizador ? { foto: fotoUtilizador } : {}) } });
       setRecipe(r);
       setReceitaId(r.id);
       setFavorita(r.favorita);

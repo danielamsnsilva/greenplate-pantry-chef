@@ -66,11 +66,18 @@ export function paraReceita(r: {
   };
 }
 
+/** Foto de prato correspondente (omelete/tortilha); senão a foto do utilizador; senão a da planta. */
+function imagemDaReceita(titulo: string, foto: string | undefined, imagemPlanta: string): string {
+  if (/omelet|tortilha|fritada/i.test(titulo)) return INITIAL_RECIPE.imageUrl;
+  return foto || imagemPlanta || INITIAL_RECIPE.imageUrl;
+}
+
 export const submeterPedido = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
     z.object({
       plantaCodigo: z.string().min(1).max(64),
+      foto: z.string().max(400_000).regex(/^data:image\/jpeg;base64,/).optional(),
       ingredientes: z.array(z.string().trim().min(1).max(80)).max(30),
       responsabilidadeConfirmada: z.boolean(),
     }).parse(d),
@@ -115,7 +122,7 @@ Ingredientes disponíveis: ${data.ingredientes.join(", ") || "nenhum extra"}.`;
       g.passos.map((p, i) => ({ number: i + 1, instruction: p.instruction, isCriticalSafety: false, ...(p.detail ? { detail: p.detail } : {}) })),
       planta.regra_termica_obrigatoria,
     );
-    const base = { ...INITIAL_RECIPE, title: g.titulo, subtitle: g.subtitulo, imageUrl: planta.imagem_url || INITIAL_RECIPE.imageUrl };
+    const base = { ...INITIAL_RECIPE, title: g.titulo, subtitle: g.subtitulo, imageUrl: imagemDaReceita(g.titulo, data.foto, planta.imagem_url) };
     const resposta = { modelo: "google/gemini-3.8-flash", bruto };
 
     const { data: receita, error: e2 } = await supabase.from("receitas").insert({

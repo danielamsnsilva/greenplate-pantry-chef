@@ -34,7 +34,7 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
     {
       id: 'welcome',
       sender: 'chef',
-      text: 'Olá! Sou o seu Chef Botânico. Concebi esta receita com a planta colhida e os ingredientes da sua despensa. Lembre-se: cumpra sempre a regra térmica indicada no primeiro passo! Tem alguma dúvida ou pretende substituir algum ingrediente?',
+      text: `Olá! Sou o seu Chef Botânico. Concebi esta receita com a planta colhida e os ingredientes da sua despensa.${recipe.steps[0]?.isCriticalSafety ? ' Lembre-se: cumpra sempre a regra térmica indicada no primeiro passo!' : ''} Tem alguma dúvida ou pretende substituir algum ingrediente?`,
       timestamp: 'Agora'
     }
   ]);
