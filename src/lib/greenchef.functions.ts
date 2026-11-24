@@ -78,6 +78,7 @@ export const submeterPedido = createServerFn({ method: "POST" })
     z.object({
       plantaCodigo: z.string().min(1).max(64),
       foto: z.string().max(400_000).regex(/^data:image\/jpeg;base64,/).optional(),
+      quantidadePlanta: z.string().trim().min(1).max(60).optional(),
       ingredientes: z.array(z.string().trim().min(1).max(80)).max(30),
       responsabilidadeConfirmada: z.boolean(),
     }).parse(d),
@@ -99,10 +100,11 @@ export const submeterPedido = createServerFn({ method: "POST" })
     const sistema = `És o Chef Botânico do GreenChef. Crias receitas seguras em português de Portugal com uma planta silvestre e ingredientes da despensa.
 Responde APENAS com JSON: {"titulo":string,"subtitulo":string,"tempoPreparacaoMin":number,"dificuldade":"FACIL"|"MEDIA"|"DIFICIL","porcoes":string,"isInfusaoBase":boolean,
 "ingredientes":[{"name":string,"amount":string,"isWild":boolean}],"passos":[{"instruction":string,"detail"?:string}]}
-Regras: a planta silvestre é obrigatória e marcada isWild=true; usa só ingredientes indicados mais básicos (sal, pimenta, água); nunca sugiras consumo cru se houver regra térmica.`;
+Regras: a planta silvestre é obrigatória e marcada isWild=true; respeita a quantidade colhida indicada para a planta silvestre no respetivo ingrediente; usa só ingredientes indicados mais básicos (sal, pimenta, água); nunca sugiras consumo cru se houver regra térmica.`;
     const prompt = `Planta: ${planta.nome_comum} (${planta.nome_cientifico}). Estado: ${planta.estado_seguranca}.
 Regra térmica obrigatória: ${planta.regra_termica_obrigatoria ?? "nenhuma"}.
 Preparação: ${planta.requisito_preparacao ?? "-"}.
+Quantidade colhida da planta: ${data.quantidadePlanta ?? "1 molho"}.
 Ingredientes disponíveis: ${data.ingredientes.join(", ") || "nenhum extra"}.`;
     const { json, bruto } = await pedirJson(sistema, prompt);
     const esquema = z.object({

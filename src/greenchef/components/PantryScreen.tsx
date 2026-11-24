@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Plus,
+  Minus,
   X,
   ChefHat,
   Flame,
@@ -13,9 +14,19 @@ import { PlantData } from '../types';
 
 interface PantryScreenProps {
   plant?: PlantData;
-  onGenerateRecipe: (ingredients: string[]) => void;
+  onGenerateRecipe: (ingredients: string[], quantidadePlanta: string) => void | Promise<void>;
   outdoorMode: boolean;
 }
+
+const UNIDADES = [
+  { valor: 'molho', plural: 'molhos', rotulo: 'molho(s)' },
+  { valor: 'punhado', plural: 'punhados', rotulo: 'punhado(s)' },
+  { valor: 'folha', plural: 'folhas', rotulo: 'folha(s)' },
+  { valor: 'flor', plural: 'flores', rotulo: 'flor(es)' },
+  { valor: 'g', plural: 'g', rotulo: 'g' },
+] as const;
+
+type Unidade = (typeof UNIDADES)[number]['valor'];
 
 export const PantryScreen: React.FC<PantryScreenProps> = ({
   plant,
@@ -29,36 +40,50 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
     'Azeite'
   ]);
   const [customInput, setCustomInput] = useState('');
+  const [quantidade, setQuantidade] = useState(1);
+  const [unidade, setUnidade] = useState<Unidade>('molho');
   const [isGenerating, setIsGenerating] = useState(false);
-  const [generationStep, setGenerationStep] = useState('A associar mantimentos ao Dente-de-Leão...');
+  const [generationStep, setGenerationStep] = useState(0);
   const [progress, setProgress] = useState(0);
 
   const plantName = plant?.name || 'Dente-de-Leão';
   const thermalWarning = plant ? plant.thermalWarning?.trim() : 'Ferver durante 5 minutos antes de qualquer consumo alimentar.';
 
-  // Simulated recipe generation steps
+  const unidadeAtual = UNIDADES.find(u => u.valor === unidade) ?? UNIDADES[0];
+  const quantidadeTexto = `${quantidade} ${quantidade === 1 ? unidadeAtual.valor : unidadeAtual.plural}`;
+
+  const passosGeracao = [
+    `A associar os mantimentos ao ${plantName}...`,
+    ...(thermalWarning ? [`A integrar o tratamento térmico obrigatório do ${plantName}...`] : []),
+    'A harmonizar os ingredientes da sua despensa...',
+    'A calibrar passos da receita e tempos de confeção...',
+    'A rever as regras de segurança da receita...',
+  ];
+
+  // Status messages cycle and progress eases forward while the real AI
+  // generation request is pending; the overlay only closes when it resolves.
   useEffect(() => {
-    let timer: NodeJS.Timeout;
-    if (isGenerating) {
-      if (progress < 30) {
-        setGenerationStep(`A integrar processo de fervura para ${plantName}...`);
-        timer = setTimeout(() => setProgress(prev => prev + 15), 350);
-      } else if (progress < 65) {
-        setGenerationStep('A harmonizar ingredientes da sua despensa...');
-        timer = setTimeout(() => setProgress(prev => prev + 20), 400);
-      } else if (progress < 95) {
-        setGenerationStep('A calibrar passos da receita e tempos de confeção...');
-        timer = setTimeout(() => setProgress(prev => prev + 15), 350);
-      } else {
-        setGenerationStep('Receita concluída com sucesso!');
-        timer = setTimeout(() => {
-          setIsGenerating(false);
-          onGenerateRecipe(ingredients);
-        }, 400);
-      }
-    }
-    return () => clearTimeout(timer);
-  }, [isGenerating, progress, ingredients, onGenerateRecipe, plantName]);
+    if (!isGenerating) return;
+    const interval = setInterval(() => {
+      setGenerationStep(prev => (prev + 1) % passosGeracao.length);
+      setProgress(prev => Math.min(prev + 3 + Math.random() * 5, 92));
+    }, 2200);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isGenerating]);
+
+  const ajustarQuantidade = (delta: number) => {
+    sound.playTap();
+    const passo = unidade === 'g' ? 10 : 1;
+    setQuantidade(prev => Math.min(Math.max(prev + delta * passo, passo), 990));
+  };
+
+  const handleMudarUnidade = (nova: Unidade) => {
+    sound.playTap();
+    setUnidade(nova);
+    if (nova === 'g' && quantidade < 10) setQuantidade(50);
+    if (nova !== 'g' && quantidade > 20) setQuantidade(1);
+  };
 
   const handleAddCustom = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -85,10 +110,16 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
     setIngredients(ingredients.filter(i => i !== item));
   };
 
-  const handleStartGeneration = () => {
+  const handleStartGeneration = async () => {
     sound.playTap();
     setIsGenerating(true);
-    setProgress(10);
+    setGenerationStep(0);
+    setProgress(8);
+    try {
+      await onGenerateRecipe(ingredients, quantidadeTexto);
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   return (
@@ -109,13 +140,13 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
       {/* 2. Foraged Plant Card & Correctly Positioned Cooking Alert */}
       <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs mb-4">
         {/* Plant identification summary */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
               <Check className="w-4 h-4 stroke-[2.5]" />
             </div>
-            <div>
-              <span className="text-xs font-bold text-slate-900 block leading-tight">
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-slate-900 block leading-tight truncate">
                 {plantName} forrageado
               </span>
               <span className="text-[11px] text-emerald-700 font-medium">
@@ -123,9 +154,39 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
               </span>
             </div>
           </div>
-          <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
-            1 molho
-          </span>
+
+          {/* Harvested quantity selector (value + unit) */}
+          <div className="flex items-center gap-1 shrink-0" aria-label="Quantidade colhida">
+            <button
+              type="button"
+              onClick={() => ajustarQuantidade(-1)}
+              aria-label="Diminuir quantidade"
+              className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <span className="text-xs font-bold text-slate-900 min-w-7 text-center tabular-nums">
+              {quantidade}
+            </span>
+            <button
+              type="button"
+              onClick={() => ajustarQuantidade(1)}
+              aria-label="Aumentar quantidade"
+              className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+            <select
+              value={unidade}
+              onChange={(e) => handleMudarUnidade(e.target.value as Unidade)}
+              aria-label="Unidade da quantidade colhida"
+              className="text-[11px] font-semibold text-slate-600 bg-slate-100 rounded-lg py-1 px-1 border-none focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+            >
+              {UNIDADES.map(u => (
+                <option key={u.valor} value={u.valor}>{u.rotulo}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Correctly Positioned Thermal Alert */}
@@ -253,42 +314,37 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
         </p>
       </div>
 
-      {/* 5. Minimalist Loading Overlay */}
+      {/* 5. Loading Overlay - visible during the real AI generation */}
       {isGenerating && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-white text-center">
-          <div className="w-16 h-16 mb-4 flex items-center justify-center">
-            <CookingPot className="w-12 h-12 text-emerald-400 animate-bounce" />
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-white text-center">
+          <div className="relative w-20 h-20 mb-5 flex items-center justify-center">
+            <div className="absolute inset-0 rounded-full border-2 border-emerald-500/30 animate-ping" />
+            <div className="w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/40 flex items-center justify-center">
+              <CookingPot className="w-8 h-8 text-emerald-400 animate-bounce" />
+            </div>
           </div>
 
           <h3 className="text-base font-bold mb-1 tracking-tight">
-            A preparar a sua receita...
+            O Chef Botânico está a criar a sua receita...
           </h3>
-          <p className="text-xs text-slate-300 mb-4 max-w-xs h-6">
-            {generationStep}
+          <p key={generationStep} className="text-xs text-slate-300 mb-5 max-w-xs min-h-8 animate-in fade-in duration-300">
+            {passosGeracao[generationStep]}
           </p>
 
           <div className="w-full max-w-xs bg-slate-800 rounded-full h-2 overflow-hidden border border-slate-700">
             <div
-              className="bg-emerald-500 h-full rounded-full transition-all duration-300 ease-out"
+              className="bg-emerald-500 h-full rounded-full transition-all duration-700 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>
-          <span className="text-[11px] text-slate-400 mt-2 font-mono tabular-nums">
-            {progress}% concluído
-          </span>
 
-          <button
-            onClick={() => {
-              setIsGenerating(false);
-              onGenerateRecipe(ingredients);
-            }}
-            className="mt-6 text-xs text-emerald-400 underline font-medium"
-          >
-            Avançar imediatamente
-          </button>
+          {thermalWarning && (
+            <p className="mt-5 text-[11px] text-amber-300/90 max-w-xs leading-snug">
+              Regra de segurança em vigor: {thermalWarning}
+            </p>
+          )}
         </div>
       )}
     </div>
   );
 };
-

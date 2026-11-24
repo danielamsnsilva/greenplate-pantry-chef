@@ -31,7 +31,6 @@ export default function GreenChefApp() {
   const [phoneFrame, setPhoneFrame] = useState<boolean>(true);
   const [receitaId, setReceitaId] = useState<string | null>(null);
   const [favorita, setFavorita] = useState(false);
-  const [aGuardar, setAGuardar] = useState(false);
   const { user } = useSessao();
   const navigate = useNavigate();
   const fetchPlantas = useServerFn(listarPlantas);
@@ -92,23 +91,20 @@ export default function GreenChefApp() {
   };
 
   // Generate recipe from pantry ingredients
-  const handleGenerateRecipe = async (ingredients: string[]) => {
+  const handleGenerateRecipe = async (ingredients: string[], quantidadePlanta: string) => {
     if (!user) {
       toast.info('Entre na sua conta para gerar e guardar a receita.');
       navigate({ to: '/auth' });
       return;
     }
-    setAGuardar(true);
     try {
-      const r = await submeter({ data: { plantaCodigo: selectedPlant.id, ingredientes: ingredients, responsabilidadeConfirmada: true, ...(fotoUtilizador ? { foto: fotoUtilizador } : {}) } });
+      const r = await submeter({ data: { plantaCodigo: selectedPlant.id, ingredientes: ingredients, quantidadePlanta, responsabilidadeConfirmada: true, ...(fotoUtilizador ? { foto: fotoUtilizador } : {}) } });
       setRecipe(r);
       setReceitaId(r.id);
       setFavorita(r.favorita);
       setCurrentScreen('RECIPE_CHAT');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível gerar a receita.');
-    } finally {
-      setAGuardar(false);
     }
   };
 
@@ -165,7 +161,6 @@ export default function GreenChefApp() {
           <Link to="/auth" className="flex items-center gap-1 font-semibold text-emerald-800"><LogIn className="w-3.5 h-3.5" /> Entrar</Link>
         )}
       </div>
-      {aGuardar && <p className="text-center text-xs text-emerald-800 pt-1">O Chef está a criar a receita com IA…</p>}
 
       {/* Main Viewport Container */}
       <main className="flex-1 flex flex-col items-center justify-start p-2 sm:p-4">
