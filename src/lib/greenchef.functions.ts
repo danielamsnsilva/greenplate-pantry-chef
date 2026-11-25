@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { validarPedido, garantirAvisoTermico } from "@/greenchef/regras";
 import { pedirJson } from "./ia.server";
-import { INITIAL_RECIPE } from "@/greenchef/data/mockData";
+import { obterReferenciaReceita, escolherImagemReceita } from "@/greenchef/data/receitasPorPlanta";
 import type { PlantData, RecipeData } from "@/greenchef/types";
 import type { Json } from "@/integrations/supabase/types";
 const asJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Json;
@@ -66,12 +66,6 @@ export function paraReceita(r: {
   };
 }
 
-/** Foto de prato correspondente (omelete/tortilha); senão a foto do utilizador; senão a da planta. */
-function imagemDaReceita(titulo: string, foto: string | undefined, imagemPlanta: string): string {
-  if (/omelet|tortilha|fritada/i.test(titulo)) return INITIAL_RECIPE.imageUrl;
-  return foto || imagemPlanta || INITIAL_RECIPE.imageUrl;
-}
-
 export const submeterPedido = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
@@ -96,16 +90,19 @@ export const submeterPedido = createServerFn({ method: "POST" })
     }).select("id").single();
     if (e1 || !pedido) throw new Error("Não foi possível guardar o pedido.");
 
-    // gerarReceita via IA
+    const referencia = obterReferenciaReceita(planta.nome_cientifico);
+    const quantidadePlanta = data.quantidadePlanta ?? referencia?.ingredientes.find(i => i.silvestre)?.quantidade ?? "quantidade disponível";
     const sistema = `És o Chef Botânico do GreenChef. Crias receitas seguras em português de Portugal com uma planta silvestre e ingredientes da despensa.
 Responde APENAS com JSON: {"titulo":string,"subtitulo":string,"tempoPreparacaoMin":number,"dificuldade":"FACIL"|"MEDIA"|"DIFICIL","porcoes":string,"isInfusaoBase":boolean,
 "ingredientes":[{"name":string,"amount":string,"isWild":boolean}],"passos":[{"instruction":string,"detail"?:string}]}
-Regras: a planta silvestre é obrigatória e marcada isWild=true; respeita a quantidade colhida indicada para a planta silvestre no respetivo ingrediente; usa só ingredientes indicados mais básicos (sal, pimenta, água); nunca sugiras consumo cru se houver regra térmica.`;
+Regras: a planta silvestre é obrigatória e marcada isWild=true; respeita a quantidade colhida indicada para a planta silvestre no respetivo ingrediente; usa só ingredientes indicados mais básicos (sal, pimenta, água); nunca sugiras consumo cru se houver regra térmica.
+Quando existir referência culinária documentada, adapta essa preparação à quantidade e despensa indicadas, mantendo a espécie e a técnica principal. Não a substituas por uma omelete genérica. As regras de segurança da planta prevalecem sobre a referência. Produz 2 porções. Sem referência, cria uma preparação específica da espécie, sem inventar fontes, tradições ou propriedades medicinais.`;
     const prompt = `Planta: ${planta.nome_comum} (${planta.nome_cientifico}). Estado: ${planta.estado_seguranca}.
 Regra térmica obrigatória: ${planta.regra_termica_obrigatoria ?? "nenhuma"}.
 Preparação: ${planta.requisito_preparacao ?? "-"}.
-Quantidade colhida da planta: ${data.quantidadePlanta ?? "1 molho"}.
-Ingredientes disponíveis: ${data.ingredientes.join(", ") || "nenhum extra"}.`;
+Quantidade colhida da planta: ${quantidadePlanta}.
+Ingredientes disponíveis: ${data.ingredientes.join(", ") || "nenhum extra"}.
+Referência culinária documentada: ${referencia ? JSON.stringify(referencia) : "Não existe no catálogo; criar receita por IA específica para esta espécie, sem atribuir uma fonte."}`;
     const { json, bruto } = await pedirJson(sistema, prompt);
     const esquema = z.object({
       titulo: z.string().min(1).max(160),
@@ -119,19 +116,20 @@ Ingredientes disponíveis: ${data.ingredientes.join(", ") || "nenhum extra"}.`;
     const parsed = esquema.safeParse(json);
     if (!parsed.success) throw new Error("A IA devolveu uma receita incompleta. Tente novamente.");
     const g = parsed.data;
-    const ingredientes = g.ingredientes.map((i, idx) => ({ id: String(idx + 1), ...i }));
+    if (!g.ingredientes.some(i => i.isWild)) throw new Error("A receita não inclui a planta selecionada. Tente novamente.");
+    const ingredientes = g.ingredientes.map((i, idx) => ({ id: String(idx + 1), ...i, ...(i.isWild ? { amount: quantidadePlanta } : {}) }));
     const passos = garantirAvisoTermico(
       g.passos.map((p, i) => ({ number: i + 1, instruction: p.instruction, isCriticalSafety: false, ...(p.detail ? { detail: p.detail } : {}) })),
       planta.regra_termica_obrigatoria,
     );
-    const base = { ...INITIAL_RECIPE, title: g.titulo, subtitle: g.subtitulo, imageUrl: imagemDaReceita(g.titulo, data.foto, planta.imagem_url) };
-    const resposta = { modelo: "google/gemini-3.8-flash", bruto };
+    const imagem = escolherImagemReceita(data.foto, planta.imagem_url);
+    const resposta = { modelo: "google/gemini-3.8-flash", bruto, referencia: referencia ?? null };
 
     const { data: receita, error: e2 } = await supabase.from("receitas").insert({
-      utilizador_id: userId, pedido_id: pedido.id, titulo: base.title, subtitulo: base.subtitle,
+      utilizador_id: userId, pedido_id: pedido.id, titulo: g.titulo, subtitulo: g.subtitulo,
       tempo_preparacao_min: g.tempoPreparacaoMin, dificuldade: g.dificuldade, ingredientes_formatados: asJson(ingredientes),
       passos_confeccao: asJson(passos), aviso_termico_destacado: planta.regra_termica_obrigatoria,
-      is_infusao_base: g.isInfusaoBase, imagem_url: base.imageUrl,
+      is_infusao_base: g.isInfusaoBase, imagem_url: imagem,
     }).select("*").single();
     if (e2 || !receita) throw new Error("Não foi possível guardar a receita.");
 
@@ -140,7 +138,7 @@ Ingredientes disponíveis: ${data.ingredientes.join(", ") || "nenhum extra"}.`;
     });
     if (e3) console.error("auditoria", e3);
 
-    return paraReceita(receita);
+    return { ...paraReceita(receita), ...(referencia ? { fonte: referencia.fonte } : {}) };
   });
 
 export const alternarFavorita = createServerFn({ method: "POST" })

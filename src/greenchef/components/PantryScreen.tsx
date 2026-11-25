@@ -11,6 +11,9 @@ import {
 import { sound } from '../utils/audio';
 import { COMMON_PANTRY_STAPLES } from '../data/mockData';
 import { PlantData } from '../types';
+import { UNIDADES, formatarQuantidade, type Unidade } from '../quantidades';
+import { obterReferenciaReceita } from '../data/receitasPorPlanta';
+import { Button } from '@/components/ui/button';
 
 interface PantryScreenProps {
   plant?: PlantData;
@@ -18,27 +21,13 @@ interface PantryScreenProps {
   outdoorMode: boolean;
 }
 
-const UNIDADES = [
-  { valor: 'molho', plural: 'molhos', rotulo: 'molho(s)' },
-  { valor: 'punhado', plural: 'punhados', rotulo: 'punhado(s)' },
-  { valor: 'folha', plural: 'folhas', rotulo: 'folha(s)' },
-  { valor: 'flor', plural: 'flores', rotulo: 'flor(es)' },
-  { valor: 'g', plural: 'g', rotulo: 'g' },
-] as const;
-
-type Unidade = (typeof UNIDADES)[number]['valor'];
-
 export const PantryScreen: React.FC<PantryScreenProps> = ({
   plant,
   onGenerateRecipe,
   outdoorMode
 }) => {
-  // Pre-loaded with staple ingredients: "Ovos, Batatas, Azeite"
-  const [ingredients, setIngredients] = useState<string[]>([
-    'Ovos',
-    'Batatas',
-    'Azeite'
-  ]);
+  const referencia = plant && !plant.isToxic ? obterReferenciaReceita(plant.scientificName) : null;
+  const [ingredients, setIngredients] = useState<string[]>(() => [...(referencia?.despensa ?? ['Azeite'])]);
   const [customInput, setCustomInput] = useState('');
   const [quantidade, setQuantidade] = useState(1);
   const [unidade, setUnidade] = useState<Unidade>('molho');
@@ -49,8 +38,7 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
   const plantName = plant?.name || 'Dente-de-Leão';
   const thermalWarning = plant ? plant.thermalWarning?.trim() : 'Ferver durante 5 minutos antes de qualquer consumo alimentar.';
 
-  const unidadeAtual = UNIDADES.find(u => u.valor === unidade) ?? UNIDADES[0];
-  const quantidadeTexto = `${quantidade} ${quantidade === 1 ? unidadeAtual.valor : unidadeAtual.plural}`;
+  const quantidadeTexto = formatarQuantidade(quantidade, unidade);
 
   const passosGeracao = [
     `A associar os mantimentos ao ${plantName}...`,
@@ -140,7 +128,7 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
       {/* 2. Foraged Plant Card & Correctly Positioned Cooking Alert */}
       <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs mb-4">
         {/* Plant identification summary */}
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
               <Check className="w-4 h-4 stroke-[2.5]" />
@@ -157,30 +145,34 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
 
           {/* Harvested quantity selector (value + unit) */}
           <div className="flex items-center gap-1 shrink-0" aria-label="Quantidade colhida">
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="icon"
               onClick={() => ajustarQuantidade(-1)}
               aria-label="Diminuir quantidade"
-              className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+              className="size-8 shrink-0 rounded-md"
             >
               <Minus className="w-3 h-3" />
-            </button>
+            </Button>
             <span className="text-xs font-bold text-slate-900 min-w-7 text-center tabular-nums">
               {quantidade}
             </span>
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="icon"
               onClick={() => ajustarQuantidade(1)}
               aria-label="Aumentar quantidade"
-              className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+              className="size-8 shrink-0 rounded-md"
             >
               <Plus className="w-3 h-3" />
-            </button>
+            </Button>
             <select
               value={unidade}
               onChange={(e) => handleMudarUnidade(e.target.value as Unidade)}
               aria-label="Unidade da quantidade colhida"
-              className="text-[11px] font-semibold text-slate-600 bg-slate-100 rounded-lg py-1 px-1 border-none focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+              className="h-8 rounded-md border border-input bg-secondary px-1 text-xs font-semibold text-secondary-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
               {UNIDADES.map(u => (
                 <option key={u.valor} value={u.valor}>{u.rotulo}</option>
@@ -211,6 +203,17 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
         </div>
         )}
       </div>
+
+      {referencia && (
+        <section className="mb-4 border-b border-border px-1 pb-4 text-xs">
+          <p className="font-semibold text-muted-foreground">Referência culinária</p>
+          <h3 className="mt-1 font-bold text-foreground">{referencia.titulo}</h3>
+          <a href={referencia.fonte.url} target="_blank" rel="noreferrer"
+            className="mt-1 inline-block break-words text-botanical underline underline-offset-2">
+            {referencia.fonte.nome}
+          </a>
+        </section>
+      )}
 
       {/* 3. Pantry Ingredients Input & Selection */}
       <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs mb-4 flex-1">

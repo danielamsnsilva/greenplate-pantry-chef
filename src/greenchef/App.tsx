@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 import { AppScreen, PlantType, PlantData, RecipeData } from './types';
-import { SAFE_DANDELION, TOXIC_HEMLOCK, INITIAL_RECIPE } from './data/mockData';
+import { SAFE_DANDELION, TOXIC_HEMLOCK } from './data/mockData';
 import { Header } from './components/Header';
 import { ScannerScreen, prepararImagem, type ResultadoIA } from './components/ScannerScreen';
 import { SafetyCheckScreen } from './components/SafetyCheckScreen';
@@ -25,7 +25,7 @@ import { sound } from './utils/audio';
 export default function GreenChefApp() {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('SCANNER');
   const [selectedPlant, setSelectedPlant] = useState<PlantData>(SAFE_DANDELION);
-  const [recipe, setRecipe] = useState<RecipeData>(INITIAL_RECIPE);
+  const [recipe, setRecipe] = useState<RecipeData | null>(null);
   const [fotoUtilizador, setFotoUtilizador] = useState<string | undefined>(undefined);
   const [outdoorMode, setOutdoorMode] = useState<boolean>(false);
   const [phoneFrame, setPhoneFrame] = useState<boolean>(true);
@@ -48,7 +48,7 @@ export default function GreenChefApp() {
       const r = await identificar({ data: { imagem } });
       if (!r.reconhecida) return { erro: r.motivo, caixas: r.caixas };
       const foto = await prepararImagem(imagem, 640, 0.7);
-      const planta = { ...r.planta, imageUrl: r.planta.imageUrl || imagem };
+      const planta = { ...r.planta, imageUrl: imagem };
       return {
         erro: null,
         caixas: r.caixas,
@@ -131,7 +131,8 @@ export default function GreenChefApp() {
     sound.playTap();
     setCurrentScreen('SCANNER');
     setSelectedPlant(SAFE_DANDELION);
-    setRecipe(INITIAL_RECIPE);
+    setRecipe(null);
+    setFotoUtilizador(undefined);
     setReceitaId(null);
     setFavorita(false);
   };
@@ -216,10 +217,10 @@ export default function GreenChefApp() {
                 </button>
               </div>
             )}
-            {currentScreen === 'RECIPE_CHAT' && (
+            {currentScreen === 'RECIPE_CHAT' && recipe && (
               <RecipeChatScreen
                 recipe={recipe}
-                onUpdateRecipe={setRecipe}
+                onUpdateRecipe={atualizada => setRecipe(atual => ({ ...atual, ...atualizada }))}
                 onPerguntar={handlePerguntar}
                 onResetAll={handleReset}
                 outdoorMode={outdoorMode}

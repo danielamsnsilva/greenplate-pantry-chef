@@ -42,6 +42,7 @@ export interface RecipeData {
   imageUrl: string;
   ingredients: IngredientItem[];
   steps: RecipeStep[];
+  fonte?: { nome: string; url: string };
 }
 
 export interface ChatMessage {

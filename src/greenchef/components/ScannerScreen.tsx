@@ -3,9 +3,12 @@ import { Camera, Zap, RefreshCw, CheckCircle2, AlertTriangle, Sparkles, ChevronD
 import { PlantType } from '../types';
 import { sound } from '../utils/audio';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { SelecaoFotografia } from './SelecaoFotografia';
+import { normalizarCaixa, selecaoAlterada, type CaixaIA } from '../caixas';
 
 /** Converte qualquer imagem (URL ou data URL) num JPEG reduzido para enviar à IA. */
-export type CaixaIA = { nome: string; y0: number; x0: number; y1: number; x1: number };
+export type { CaixaIA } from '../caixas';
 export type ResultadoIA = { erro: string | null; caixas: CaixaIA[]; rotulo?: string; continuar?: () => void };
 
 export async function prepararImagem(src: string, max = 1024, qualidade = 0.85): Promise<string> {
@@ -17,8 +20,28 @@ export async function prepararImagem(src: string, max = 1024, qualidade = 0.85):
   const c = document.createElement('canvas');
   c.width = Math.round(img.width * escala);
   c.height = Math.round(img.height * escala);
-  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  const contexto = c.getContext('2d');
+  if (!contexto) throw new Error('Não foi possível preparar a fotografia.');
+  contexto.drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', qualidade);
+}
+
+async function recortarImagem(src: string, caixa: CaixaIA): Promise<string> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = src;
+  await img.decode();
+  const c = normalizarCaixa(caixa);
+  const largura = (c.x1 - c.x0) / 100 * img.naturalWidth;
+  const altura = (c.y1 - c.y0) / 100 * img.naturalHeight;
+  const escala = Math.min(1, 1024 / Math.max(largura, altura));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(largura * escala));
+  canvas.height = Math.max(1, Math.round(altura * escala));
+  const contexto = canvas.getContext('2d');
+  if (!contexto) throw new Error('Não foi possível recortar a fotografia.');
+  contexto.drawImage(img, c.x0 / 100 * img.naturalWidth, c.y0 / 100 * img.naturalHeight, largura, altura, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.85);
 }
 
 interface ScannerScreenProps {
@@ -34,7 +57,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
 }) => {
   const [iaEmCurso, setIaEmCurso] = useState(false);
   const [resultadoIA, setResultadoIA] = useState<ResultadoIA | null>(null);
-  const [proporcao, setProporcao] = useState(0.75);
+  const [caixasEditadas, setCaixasEditadas] = useState<CaixaIA[]>([]);
+  const [caixaAtiva, setCaixaAtiva] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [analysisStage, setAnalysisStage] = useState('A iniciar calibração ótica...');
@@ -51,6 +75,17 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const [selectedBox, setSelectedBox] = useState<'PLANT_A' | 'PLANT_B' | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const alterada = resultadoIA ? selecaoAlterada(resultadoIA.caixas.map(normalizarCaixa), caixasEditadas) : false;
+
+  const reanalisarSelecao = async () => {
+    const caixa = caixasEditadas[caixaAtiva];
+    if (!caixa) return;
+    try {
+      await analisarComIA(await recortarImagem(previewImage, caixa));
+    } catch {
+      toast.error('Não foi possível recortar a seleção. A fotografia foi mantida.');
+    }
+  };
 
   // Analysis steps simulation
   useEffect(() => {
@@ -87,6 +122,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   };
 
   const analisarComIA = async (src: string) => {
+    setPreviewImage(src);
     setIaEmCurso(true);
     setIsAnalyzing(true);
     setAnalysisProgress(10);
@@ -100,6 +136,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     setIaEmCurso(false);
     setIsAnalyzing(false);
     setResultadoIA(res);
+    setCaixasEditadas(res.caixas.length ? res.caixas.map(normalizarCaixa) : [{ nome: 'Seleção', x0: 10, y0: 10, x1: 90, y1: 90 }]);
+    setCaixaAtiva(0);
     const erro = res.erro;
     if (!erro) sound.playSuccess();
     if (erro) {
@@ -201,47 +239,38 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       }`}>
         {/* Background Plant Image */}
         {resultadoIA ? (
-          <div className="absolute inset-0 z-20 bg-slate-950 flex items-center justify-center">
-            <div
-              className="relative"
-              style={proporcao >= 0.75 ? { width: '100%', aspectRatio: proporcao } : { height: '100%', aspectRatio: proporcao }}
-            >
-              <img
-                src={previewImage}
-                alt="Foto analisada pela IA"
-                onLoad={(e) => setProporcao(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || 0.75)}
-                className="absolute inset-0 w-full h-full select-none"
-              />
-              {resultadoIA.caixas.map((c, i) => {
-                const ok = !resultadoIA.erro;
-                return (
-                  <div
-                    key={i}
-                    className={`absolute border-2 rounded-lg ${ok ? 'border-emerald-400 bg-emerald-400/10' : 'border-amber-400 border-dashed bg-amber-400/10'}`}
-                    style={{ top: `${c.y0}%`, left: `${c.x0}%`, width: `${c.x1 - c.x0}%`, height: `${c.y1 - c.y0}%` }}
-                  >
-                    <span className={`absolute -top-5 left-0 whitespace-nowrap text-[10px] font-bold px-1.5 py-0.5 rounded-md text-white ${ok ? 'bg-emerald-600' : 'bg-amber-600'}`}>
-                      {ok && resultadoIA.rotulo ? resultadoIA.rotulo : c.nome || `Planta ${i + 1}`}
-                    </span>
-                  </div>
-                );
-              })}
+          <div className="absolute inset-0 z-20 flex flex-col bg-photo-backdrop">
+            <div className="min-h-0 flex-1">
+              <SelecaoFotografia imagem={previewImage} caixas={caixasEditadas} ativa={caixaAtiva}
+                onAtivar={setCaixaAtiva} onAlterar={setCaixasEditadas}
+                confirmada={!resultadoIA.erro && !alterada}
+                {...(resultadoIA.rotulo ? { rotulo: resultadoIA.rotulo } : {})} />
             </div>
-            <div className="absolute bottom-3 inset-x-3 flex gap-2">
-              <button
-                onClick={() => setResultadoIA(null)}
-                className="flex-1 py-2.5 rounded-xl bg-white/90 text-slate-900 text-xs font-bold"
-              >
-                Nova foto
-              </button>
-              {resultadoIA.continuar && (
-                <button
-                  onClick={resultadoIA.continuar}
-                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
-                >
-                  Continuar
-                </button>
+            <div className="shrink-0 space-y-2 p-3">
+              {(alterada || resultadoIA.erro) && (
+                <>
+                  <p role="status" className="text-center text-[11px] leading-tight text-photo-foreground">
+                    {alterada ? 'Seleção alterada · identificação por confirmar' : resultadoIA.erro}
+                  </p>
+                  <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
+                    onClick={() => void reanalisarSelecao()} disabled={iaEmCurso || !caixasEditadas[caixaAtiva]}
+                    title="Reanalisar a área selecionada — utiliza IA">
+                    <RefreshCw /> Reanalisar seleção
+                  </Button>
+                </>
               )}
+              <div className="flex gap-2">
+                <Button type="button" variant="secondary" size="sm" className="flex-1" onClick={() => setResultadoIA(null)}>
+                  Nova foto
+                </Button>
+                {resultadoIA.continuar && (
+                  <Button type="button" size="sm" disabled={alterada || iaEmCurso}
+                    onClick={() => { if (!alterada) resultadoIA.continuar?.(); }}
+                    className="flex-1 bg-botanical text-photo-foreground hover:bg-botanical/90">
+                    Continuar
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         ) : null}
@@ -427,7 +456,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
             Centre apenas uma planta para validação botânica segura.
           </p>
         </div>
-      ) : (
+      ) : !resultadoIA && (
         /* Standard Dock Controls: Gallery, Camera Shutter, Flash */
         <div className="mt-4 flex items-center justify-center gap-6">
           {/* Gallery Upload Button */}
