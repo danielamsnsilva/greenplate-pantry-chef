@@ -247,18 +247,16 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 {...(resultadoIA.rotulo ? { rotulo: resultadoIA.rotulo } : {})} />
             </div>
             <div className="shrink-0 space-y-2 p-3">
-              {(alterada || resultadoIA.erro) && (
-                <>
-                  <p role="status" className="text-center text-[11px] leading-tight text-photo-foreground">
-                    {alterada ? 'Seleção alterada · identificação por confirmar' : resultadoIA.erro}
-                  </p>
-                  <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
-                    onClick={() => void reanalisarSelecao()} disabled={iaEmCurso || !caixasEditadas[caixaAtiva]}
-                    title="Reanalisar a área selecionada — utiliza IA">
-                    <RefreshCw /> Reanalisar seleção
-                  </Button>
-                </>
-              )}
+              <p role="status" className="line-clamp-2 h-7 text-center text-[11px] leading-tight text-photo-foreground"
+                title={resultadoIA.erro ?? undefined}>
+                {alterada ? 'Seleção alterada · identificação por confirmar' : resultadoIA.erro || 'Identificação concluída'}
+              </p>
+              <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
+                onClick={() => void reanalisarSelecao()}
+                disabled={iaEmCurso || !caixasEditadas[caixaAtiva] || (!alterada && !resultadoIA.erro)}
+                title="Reanalisar a área selecionada — utiliza IA">
+                <RefreshCw /> Reanalisar seleção
+              </Button>
               <div className="flex gap-2">
                 <Button type="button" variant="secondary" size="sm" className="flex-1" onClick={() => setResultadoIA(null)}>
                   Nova foto

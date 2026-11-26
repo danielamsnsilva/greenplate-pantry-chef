@@ -27,7 +27,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-emerald-950/10 bg-white/95 backdrop-blur-md shadow-xs transition-colors">
-      <div className="max-w-4xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
+      <div className="max-w-4xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
         {/* Brand Zone */}
         <div 
           onClick={() => {
@@ -54,7 +54,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Step Indicator (Minimal text & dots) */}
-        <nav aria-label="Progresso da aplicação" className="flex items-center gap-1.5">
+        <nav aria-label="Progresso da aplicação" className="order-3 flex w-full items-center justify-center gap-1.5 sm:order-none sm:w-auto">
           {steps.map((step, idx) => {
             const isActive = step.screen === currentScreen;
             const isCompleted = idx < currentStepIndex;
@@ -86,7 +86,7 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
 
         {/* Utility Actions */}
-        <div className="flex items-center gap-1.5">
+        <div className="ml-auto flex items-center gap-1.5 sm:ml-0">
           {/* Outdoor Contrast Toggle */}
           <button
             onClick={() => {
