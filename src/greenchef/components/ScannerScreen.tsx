@@ -6,11 +6,11 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { SelecaoFotografia } from './SelecaoFotografia';
 import { normalizarCaixa, selecaoAlterada, type CaixaIA } from '../caixas';
-import type { Orgao } from '@/lib/plantnet';
+import type { Orgao } from '../orgaos';
 
 export type { CaixaIA } from '../caixas';
-export type ResultadoIA = { erro: string | null; caixas: CaixaIA[]; rotulo?: string; fontes?: string; confianca?: number; continuar?: () => void };
-/** Fotografia já preparada (JPEG) e o órgão que mostra, como a Pl@ntNet espera. */
+export type ResultadoIA = { erro: string | null; caixas: CaixaIA[]; rotulo?: string; confianca?: number; continuar?: () => void };
+/** Fotografia já preparada (JPEG) e o órgão da planta que mostra. */
 export type FotoIA = { imagem: string; orgao: Orgao };
 
 /** Máximo de fotografias da mesma planta enviadas numa identificação (principal + 2 órgãos). */
@@ -151,7 +151,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         setAnalysisStage('A validar inflorescência e margem foliar...');
         timer = setTimeout(() => setAnalysisProgress(prev => prev + 15), 400);
       } else if (iaEmCurso) {
-        setAnalysisStage('A consultar a Pl@ntNet e a verificação Gemini...');
+        setAnalysisStage('A consultar a IA botânica...');
       } else {
         setAnalysisStage('Identificação botânica concluída!');
         timer = setTimeout(() => {
@@ -310,9 +310,9 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 title={resultadoIA.erro ?? undefined}>
                 {alterada ? 'Seleção alterada · identificação por confirmar' : resultadoIA.erro || 'Identificação concluída'}
               </p>
-              {resultadoIA.fontes && !alterada && (
-                <p className="truncate text-center text-[10px] leading-tight text-photo-foreground/75" title={resultadoIA.fontes}>
-                  {resultadoIA.fontes}{fotosExtra.length > 0 ? ` · ${1 + fotosExtra.length} fotos` : ''}
+              {fotosExtra.length > 0 && !alterada && (
+                <p className="truncate text-center text-[10px] leading-tight text-photo-foreground/75">
+                  Analisadas {1 + fotosExtra.length} fotos da mesma planta
                 </p>
               )}
               {podeAdicionarFoto && (
@@ -330,7 +330,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
                 onClick={() => void reanalisarSelecao()}
                 disabled={iaEmCurso || !caixasEditadas[caixaAtiva] || (!alterada && !resultadoIA.erro)}
-                title="Reanalisar a área selecionada — Pl@ntNet + verificação Gemini">
+                title="Reanalisar a área selecionada — utiliza IA">
                 <RefreshCw /> Reanalisar seleção
               </Button>
               <div className="flex gap-2">
@@ -599,7 +599,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
 
       {/* AI Advisory Disclaimer */}
       <p className="mt-3 text-center text-[11px] sm:text-xs text-slate-500 font-normal leading-relaxed px-4">
-        Identificação por Pl@ntNet com verificação Gemini · não substitui aconselhamento profissional.
+        A identificação por imagem não substitui aconselhamento profissional.
       </p>
 
       {/* Discreet MVP Testing Shortcut */}

@@ -22,15 +22,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { useSessao } from './useSessao';
 import { sound } from './utils/audio';
 
-type FontesIdentificacao = { plantnet: { nome: string; confianca: number } | null; gemini: { nome: string; confianca: number } | null };
-
-/** Resumo curto de onde veio a confiança, mostrado por baixo do resultado. */
-function descreverFontes(f: FontesIdentificacao): string {
-  const pn = f.plantnet ? `Pl@ntNet ${f.plantnet.confianca}% (${f.plantnet.nome})` : 'Pl@ntNet sem resultado';
-  const gm = f.gemini ? `Gemini ${f.gemini.confianca}% (${f.gemini.nome || '—'})` : 'Gemini indisponível';
-  return `${pn} · ${gm}`;
-}
-
 export default function GreenChefApp() {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('SCANNER');
   const [selectedPlant, setSelectedPlant] = useState<PlantData>(SAFE_DANDELION);
@@ -55,15 +46,13 @@ export default function GreenChefApp() {
     }
     try {
       const r = await identificar({ data: { imagens: fotos } });
-      const fontes = descreverFontes(r.fontes);
-      if (!r.reconhecida) return { erro: r.motivo, caixas: r.caixas, fontes, confianca: r.confianca };
+      if (!r.reconhecida) return { erro: r.motivo, caixas: r.caixas, confianca: r.confianca };
       const principal = fotos[0]!.imagem;
       const foto = await prepararImagem(principal, 640, 0.7);
       const planta = { ...r.planta, imageUrl: principal };
       return {
         erro: null,
         caixas: r.caixas,
-        fontes,
         rotulo: `${planta.scientificName} · ${planta.confidenceScore}%`,
         continuar: () => {
           setFotoUtilizador(foto);
