@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { RecipeData, ChatMessage } from '../types';
+import { RecipeData, ChatMessage, PlantData } from '../types';
+import { perguntasSugeridas } from '../perguntas';
 import {
   Clock,
   Flame,
@@ -17,6 +18,8 @@ import { sound } from '../utils/audio';
 
 interface RecipeChatScreenProps {
   recipe: RecipeData;
+  /** Planta identificada, para adaptar as perguntas sugeridas. */
+  plant: PlantData;
   onUpdateRecipe: (updated: RecipeData) => void;
   onPerguntar?: (historico: { autor: 'user' | 'chef'; texto: string }[]) => Promise<{ resposta: string; alertaSeguranca: boolean; receita: RecipeData | null }>;
   onResetAll: () => void;
@@ -25,6 +28,7 @@ interface RecipeChatScreenProps {
 
 export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
   recipe,
+  plant,
   onUpdateRecipe,
   onPerguntar,
   onResetAll,
@@ -80,8 +84,8 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
     }
   };
 
-  const triggerHappyFlow = (t?: string) => void enviar(t || 'Não tenho batatas, posso usar arroz?');
-  const triggerSafetyOverrideFlow = (t?: string) => void enviar(t || 'Posso comer numa salada crua?');
+  // Perguntas rápidas adaptadas à planta identificada e aos ingredientes da receita atual.
+  const sugestoes = perguntasSugeridas(plant, recipe);
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,18 +293,19 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
 
         {/* Discreet Quick Suggestion Chips */}
         <div className="px-3 py-2 bg-slate-50/40 border-b border-slate-100 flex items-center gap-1.5 overflow-x-auto">
-          <button
-            onClick={() => triggerHappyFlow()}
-            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-emerald-300 hover:text-emerald-800 text-[11px] font-medium transition-all shrink-0 active:scale-95"
-          >
-            Substituir batatas por arroz
-          </button>
-          <button
-            onClick={() => triggerSafetyOverrideFlow()}
-            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-red-300 hover:text-red-800 text-[11px] font-medium transition-all shrink-0 active:scale-95"
-          >
-            Comer em salada crua?
-          </button>
+          {sugestoes.map((p) => (
+            <button
+              key={p.texto}
+              type="button"
+              disabled={isTyping}
+              onClick={() => void enviar(p.texto)}
+              className={`px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 text-[11px] font-medium transition-all shrink-0 active:scale-95 disabled:opacity-50 ${
+                p.tipo === 'seguranca' ? 'hover:border-red-300 hover:text-red-800' : 'hover:border-emerald-300 hover:text-emerald-800'
+              }`}
+            >
+              {p.texto}
+            </button>
+          ))}
         </div>
 
         {/* Message Feed */}
