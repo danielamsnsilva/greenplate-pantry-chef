@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { AppScreen, PlantType, PlantData, RecipeData } from './types';
 import { SAFE_DANDELION, TOXIC_HEMLOCK } from './data/mockData';
 import { Header } from './components/Header';
-import { ScannerScreen, prepararImagem, type ResultadoIA } from './components/ScannerScreen';
+import { ScannerScreen, prepararImagem, type ResultadoIA, type FotoIA } from './components/ScannerScreen';
 import { SafetyCheckScreen } from './components/SafetyCheckScreen';
 import { PantryScreen } from './components/PantryScreen';
 import { RecipeChatScreen } from './components/RecipeChatScreen';
@@ -21,6 +21,15 @@ import { identificarPlanta, conversarChef } from '@/lib/ia.functions';
 import { supabase } from '@/integrations/supabase/client';
 import { useSessao } from './useSessao';
 import { sound } from './utils/audio';
+
+type FontesIdentificacao = { plantnet: { nome: string; confianca: number } | null; gemini: { nome: string; confianca: number } | null };
+
+/** Resumo curto de onde veio a confiança, mostrado por baixo do resultado. */
+function descreverFontes(f: FontesIdentificacao): string {
+  const pn = f.plantnet ? `Pl@ntNet ${f.plantnet.confianca}% (${f.plantnet.nome})` : 'Pl@ntNet sem resultado';
+  const gm = f.gemini ? `Gemini ${f.gemini.confianca}% (${f.gemini.nome || '—'})` : 'Gemini indisponível';
+  return `${pn} · ${gm}`;
+}
 
 export default function GreenChefApp() {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('SCANNER');
@@ -39,19 +48,22 @@ export default function GreenChefApp() {
   const identificar = useServerFn(identificarPlanta);
   const conversar = useServerFn(conversarChef);
 
-  const handleIdentificar = async (imagem: string): Promise<ResultadoIA> => {
+  const handleIdentificar = async (fotos: FotoIA[]): Promise<ResultadoIA> => {
     if (!user) {
       navigate({ to: '/auth' });
-      return { erro: 'Entre na sua conta para identificar plantas com IA.', caixas: [] };
+      return { erro: 'Entre na sua conta para identificar plantas.', caixas: [] };
     }
     try {
-      const r = await identificar({ data: { imagem } });
-      if (!r.reconhecida) return { erro: r.motivo, caixas: r.caixas };
-      const foto = await prepararImagem(imagem, 640, 0.7);
-      const planta = { ...r.planta, imageUrl: imagem };
+      const r = await identificar({ data: { imagens: fotos } });
+      const fontes = descreverFontes(r.fontes);
+      if (!r.reconhecida) return { erro: r.motivo, caixas: r.caixas, fontes, confianca: r.confianca };
+      const principal = fotos[0]!.imagem;
+      const foto = await prepararImagem(principal, 640, 0.7);
+      const planta = { ...r.planta, imageUrl: principal };
       return {
         erro: null,
         caixas: r.caixas,
+        fontes,
         rotulo: `${planta.scientificName} · ${planta.confidenceScore}%`,
         continuar: () => {
           setFotoUtilizador(foto);
