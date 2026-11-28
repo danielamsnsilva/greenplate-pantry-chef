@@ -1,81 +1,72 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { normalizarEstado, garantirAvisoTermico } from "@/greenchef/regras";
+import { normalizarEstado, normalizarConfianca, garantirAvisoTermico } from "@/greenchef/regras";
 import { pedirJson } from "./ia.server";
-import { identificarComPlantNet } from "./plantnet.server";
 import { paraPlantData, paraReceita, type PlantaRow } from "./greenchef.functions";
 import type { Json } from "@/integrations/supabase/types";
 
-const SISTEMA_SEGURANCA = `És um botânico especialista em plantas silvestres comestíveis e tóxicas da Península Ibérica.
-A Pl@ntNet já identificou a espécie e forneceu o nome científico. Não recebes nem analisas qualquer fotografia e não deves alegar observar características nela.
-Responde APENAS com JSON:
-{"nomeComum":string,"estadoSeguranca":"SEGURA"|"SEGURA_COM_RESTRICOES"|"TOXICA"|"DESCONHECIDA",
+const SISTEMA_ID = `És um botânico especialista em plantas silvestres comestíveis e tóxicas da Península Ibérica.
+Analisa a foto e responde APENAS com JSON:
+{"nomeComum":string,"nomeCientifico":string,"confianca":number (percentagem 0-100),"variasPlantas":boolean,
+"estadoSeguranca":"SEGURA"|"SEGURA_COM_RESTRICOES"|"TOXICA"|"DESCONHECIDA",
 "regraTermica":string|null,"requisitoPreparacao":string|null,"avisoCritico":string,"selo":string,
-"caracteristicas":[string] (3-5 características botânicas distintivas de referência da espécie)}
-Sê conservador: se não conseguires determinar a segurança da espécie, ou houver dúvida relevante com sósias tóxicas, usa DESCONHECIDA.
-Nunca declares uma espécie segura apenas por ter um nome comum alimentar. Português de Portugal.`;
-
-const caixaFotografiaInteira = (nome: string) => [{ nome, y0: 0, x0: 0, y1: 100, x1: 100 }];
+"caracteristicas":[string] (3-5 características visíveis na foto),
+"caixas":[{"nome":string,"caixa":[ymin,xmin,ymax,xmax]}] (uma caixa delimitadora por planta visível, coordenadas inteiras 0-1000 relativas à imagem)}
+variasPlantas=true só se houver duas ou mais plantas silvestres candidatas distintas em destaque; ignora relva, folhagem de fundo e várias folhas/flores da mesma planta. Inclui caixas só para essas plantas candidatas.
+Sê conservador: em dúvida entre espécie comestível e sósia tóxica, usa DESCONHECIDA. Português de Portugal.`;
 
 export const identificarPlanta = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
     z.object({
-      imagem: z.string().max(7_000_000).regex(/^data:image\/(jpeg|png);base64,/, "Use uma fotografia JPEG ou PNG."),
+      imagem: z.string().max(7_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/, "Formato de imagem não suportado."),
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const apiKey = process.env["PLANTNET_API_KEY"];
-    if (!apiKey) throw new Error("A identificação pela Pl@ntNet ainda não está configurada.");
-
-    const identificacao = await identificarComPlantNet(data.imagem, apiKey);
-    if (!identificacao) {
-      return {
-        reconhecida: false as const,
-        motivo: "A Pl@ntNet não reconheceu uma espécie nesta fotografia. Centre apenas uma planta e tente outra foto com melhor luz.",
-        palpite: "Planta desconhecida", confianca: 0, caixas: caixaFotografiaInteira("Área analisada"),
-      };
-    }
-
-    const { nomeComum, nomeCientifico, confianca } = identificacao;
-    const caixas = caixaFotografiaInteira(nomeComum);
-    if (confianca < 98) {
-      return {
-        reconhecida: false as const,
-        motivo: `A Pl@ntNet indicou ${nomeComum} com ${confianca}% de confiança (mínimo 98%). Ajuste a seleção ou tire outra foto com melhor luz e enquadramento.`,
-        palpite: nomeComum, confianca, caixas,
-      };
-    }
-
-    const { supabase, userId } = context;
-    const { data: existente, error: erroCatalogo } = await supabase.from("plantas").select("*").ilike("nome_cientifico", nomeCientifico).maybeSingle();
-    if (erroCatalogo) throw new Error("Não foi possível consultar o catálogo botânico.");
-    if (existente) return { reconhecida: true as const, caixas, planta: { ...paraPlantData(existente as PlantaRow), confidenceScore: confianca } };
-
-    const { json } = await pedirJson(SISTEMA_SEGURANCA, JSON.stringify({ nomeComum, nomeCientifico }));
+    const { json } = await pedirJson(SISTEMA_ID, [
+      { type: "text", text: "Identifica a planta nesta imagem." },
+      { type: "image_url", image_url: { url: data.imagem } },
+    ]);
     const r = z.object({
-      nomeComum: z.string().trim().min(1).max(120).catch(nomeComum),
+      nomeComum: z.string().max(120).catch("Planta desconhecida"),
+      nomeCientifico: z.string().max(160).catch(""),
+      confianca: z.coerce.number().min(0).max(100).catch(0),
+      variasPlantas: z.boolean().catch(false),
       estadoSeguranca: z.string().catch("DESCONHECIDA"),
       regraTermica: z.string().max(400).nullable().catch(null),
       requisitoPreparacao: z.string().max(600).nullable().catch(null),
       avisoCritico: z.string().max(800).catch(""),
       selo: z.string().max(80).catch(""),
       caracteristicas: z.array(z.string().max(200)).max(8).catch([]),
+      caixas: z.array(z.unknown()).max(6).catch([]),
     }).parse(json);
-    const estado = normalizarEstado(r.estadoSeguranca, confianca);
+    const esquemaCaixa = z.object({ nome: z.string().max(120).catch(""), caixa: z.tuple([z.coerce.number().min(0).max(1000), z.coerce.number().min(0).max(1000), z.coerce.number().min(0).max(1000), z.coerce.number().min(0).max(1000)]) });
+    const caixas = r.caixas
+      .flatMap((c) => { const p = esquemaCaixa.safeParse(c); return p.success ? [p.data] : []; })
+      .map((c) => ({ nome: c.nome, y0: c.caixa[0] / 10, x0: c.caixa[1] / 10, y1: c.caixa[2] / 10, x1: c.caixa[3] / 10 }))
+      .filter((c) => c.y1 > c.y0 && c.x1 > c.x0);
+    const variasPlantas = r.variasPlantas || caixas.length > 1;
+
+    r.confianca = Math.round(normalizarConfianca(r.confianca) * 10) / 10;
+    const estado = normalizarEstado(r.estadoSeguranca, r.confianca, variasPlantas);
     if (estado === "DESCONHECIDA") {
       return {
         reconhecida: false as const,
-        motivo: `A Pl@ntNet indicou ${nomeComum} com ${confianca}% de confiança, mas não foi possível confirmar os avisos de segurança. A planta permanece bloqueada.`,
-        palpite: nomeComum, confianca, caixas,
+        motivo: variasPlantas ? "Há mais de uma planta na imagem. Centre apenas uma." : r.confianca < 98 ? `Confiança de ${r.confianca}% (mínimo 98%). Tire outra foto com melhor luz e enquadramento.` : "Não foi possível identificar a planta com segurança. Tire outra foto com melhor luz.",
+        palpite: r.nomeComum, confianca: r.confianca, caixas,
       };
     }
 
-    const codigo = `PN_${nomeCientifico.toUpperCase().replace(/[^A-Z0-9]+/g, "_").slice(0, 40)}_${crypto.randomUUID().slice(0, 6)}`;
+    const { supabase, userId } = context;
+    if (r.nomeCientifico) {
+      const { data: existente } = await supabase.from("plantas").select("*").ilike("nome_cientifico", r.nomeCientifico).maybeSingle();
+      if (existente) return { reconhecida: true as const, caixas, planta: { ...paraPlantData(existente as PlantaRow), confidenceScore: r.confianca } };
+    }
+    const codigo = `IA_${(r.nomeCientifico || r.nomeComum).toUpperCase().replace(/[^A-Z0-9]+/g, "_").slice(0, 40)}_${crypto.randomUUID().slice(0, 6)}`;
     const selo = r.selo || (estado === "TOXICA" ? "TÓXICA · NÃO CONSUMIR" : r.regraTermica ? "COMESTÍVEL · REGRA TÉRMICA OBRIGATÓRIA" : "COMESTÍVEL");
     const { data: nova, error } = await supabase.from("plantas").insert({
-      codigo, nome_comum: r.nomeComum, nome_cientifico: nomeCientifico, nivel_confianca: confianca,
+      codigo, nome_comum: r.nomeComum, nome_cientifico: r.nomeCientifico || r.nomeComum, nivel_confianca: r.confianca,
       estado_seguranca: estado, regra_termica_obrigatoria: estado === "TOXICA" ? null : r.regraTermica,
       selo_toxicidade: selo, aviso_critico: r.avisoCritico || null, requisito_preparacao: r.requisitoPreparacao,
       caracteristicas_botanicas: r.caracteristicas, imagem_url: "", criada_por: userId,

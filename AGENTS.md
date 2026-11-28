@@ -30,7 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 - GreenChef UI lives in src/greenchef, mounted at / ; persistence follows the user's class diagram (plantas, pedidos_receita, receitas, registos_auditoria, perfis) via server functions in src/lib/greenchef.functions.ts, with pure business rules in src/greenchef/regras.ts so they stay testable.
-- Visual plant ID goes only to the Pl@ntNet API through src/lib/plantnet.server.ts with PLANTNET_API_KEY read inside the authenticated handler; Gemini receives only the resulting scientific name for safety text, while recipe generation and chef chat use @lovable.dev/ai-gateway through src/lib/ia.server.ts with one shared model constant. All external AI output is re-validated server-side because it is untrusted.
+- AI calls (plant ID, recipe generation, chef chat) go through @lovable.dev/ai-gateway in src/lib/ia.server.ts with one shared model constant; AI output is always re-validated server-side (zod + regras.ts safety rules) because the model's JSON is untrusted.
 - Use the versioned species-matched culinary reference catalogue in src/greenchef/data/receitasPorPlanta.ts for recipe prompts and pantry defaults, recording its source in the generation audit; unmatched species use explicitly unsourced AI generation, never a generic dish fallback.
 - Keep photo selection geometry in src/greenchef/caixas.ts as normalized percentages; a changed selection must be reidentified from its crop before continuing, because the previous identity and confidence apply only to the previous image.
 - Keep harvested quantity units and singular/plural formatting in src/greenchef/quantidades.ts so the pantry and recipe request use the same quantity.
