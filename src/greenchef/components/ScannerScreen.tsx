@@ -1,26 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Camera, Zap, RefreshCw, CheckCircle2, AlertTriangle, Sparkles, ChevronDown, ChevronUp, Image as ImageIcon, Crosshair, AlertCircle, Layers } from 'lucide-react';
+import { Camera, Zap, RefreshCw, CheckCircle2, AlertTriangle, Sparkles, ChevronDown, ChevronUp, Image as ImageIcon, Crosshair, AlertCircle, Layers, ImagePlus } from 'lucide-react';
 import { PlantType } from '../types';
 import { sound } from '../utils/audio';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { SelecaoFotografia } from './SelecaoFotografia';
 import { normalizarCaixa, selecaoAlterada, type CaixaIA } from '../caixas';
-import type { Orgao } from '../orgaos';
 
 export type { CaixaIA } from '../caixas';
 export type ResultadoIA = { erro: string | null; caixas: CaixaIA[]; rotulo?: string; confianca?: number; continuar?: () => void };
-/** Fotografia já preparada (JPEG) e o órgão da planta que mostra. */
-export type FotoIA = { imagem: string; orgao: Orgao };
 
-/** Máximo de fotografias da mesma planta enviadas numa identificação (principal + 2 órgãos). */
+/** Máximo de fotografias da mesma planta enviadas numa identificação (principal + 2 adicionais). */
 const MAX_FOTOS = 3;
-const ORGAOS_EXTRA: { orgao: Orgao; rotulo: string }[] = [
-  { orgao: 'leaf', rotulo: 'Folha' },
-  { orgao: 'flower', rotulo: 'Flor' },
-  { orgao: 'fruit', rotulo: 'Fruto' },
-  { orgao: 'bark', rotulo: 'Caule' },
-];
 
 /** Converte qualquer imagem (URL ou data URL) num JPEG reduzido para enviar à IA. */
 
@@ -59,7 +50,8 @@ async function recortarImagem(src: string, caixa: CaixaIA): Promise<string> {
 
 interface ScannerScreenProps {
   onSelectPlant: (plantType: PlantType) => void;
-  onIdentificar: (fotos: FotoIA[]) => Promise<ResultadoIA>;
+  /** Recebe as fotografias já preparadas (JPEG); a primeira é a principal. */
+  onIdentificar: (fotos: string[]) => Promise<ResultadoIA>;
   outdoorMode: boolean;
 }
 
@@ -89,9 +81,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
-  // Fotografias adicionais da mesma planta (outros órgãos); a principal é sempre previewImage.
-  const [fotosExtra, setFotosExtra] = useState<{ src: string; orgao: Orgao }[]>([]);
-  const [orgaoPendente, setOrgaoPendente] = useState<Orgao | null>(null);
+  // Fotografias adicionais da mesma planta (qualquer parte ou ângulo); a principal é sempre previewImage.
+  const [fotosExtra, setFotosExtra] = useState<string[]>([]);
   const alterada = resultadoIA ? selecaoAlterada(resultadoIA.caixas.map(normalizarCaixa), caixasEditadas) : false;
   // Só faz sentido pedir outra foto quando a identificação correu mas ficou abaixo do limiar
   // (há confiança devolvida), não em erros de configuração ou de rede.
@@ -101,29 +92,26 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     const caixa = caixasEditadas[caixaAtiva];
     if (!caixa) return;
     try {
-      // A seleção substitui só a fotografia principal; as fotos de outros órgãos mantêm-se.
+      // A seleção substitui só a fotografia principal; as fotos adicionais mantêm-se.
       await analisarComIA(await recortarImagem(previewImage, caixa), fotosExtra);
     } catch {
       toast.error('Não foi possível recortar a seleção. A fotografia foi mantida.');
     }
   };
 
-  const adicionarFoto = (orgao: Orgao) => {
+  const adicionarFoto = () => {
     sound.playTap();
-    setOrgaoPendente(orgao);
     extraInputRef.current?.click();
   };
 
   const handleFotoExtra = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    const orgao = orgaoPendente;
     e.target.value = '';
-    setOrgaoPendente(null);
-    if (!file || !orgao) return;
+    if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result !== 'string') return;
-      const novas = [...fotosExtra, { src: reader.result, orgao }].slice(0, MAX_FOTOS - 1);
+      const novas = [...fotosExtra, reader.result].slice(0, MAX_FOTOS - 1);
       setFotosExtra(novas);
       sound.playShutter();
       void analisarComIA(previewImage, novas);
@@ -172,7 +160,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     void analisarComIA(previewImage, []);
   };
 
-  const analisarComIA = async (src: string, extras: { src: string; orgao: Orgao }[]) => {
+  const analisarComIA = async (src: string, extras: string[]) => {
     setPreviewImage(src);
     setIaEmCurso(true);
     setIsAnalyzing(true);
@@ -180,10 +168,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     setResultadoIA(null);
     let res: ResultadoIA;
     try {
-      const fotos: FotoIA[] = await Promise.all([
-        prepararImagem(src).then((imagem) => ({ imagem, orgao: 'auto' as const })),
-        ...extras.map((f) => prepararImagem(f.src).then((imagem) => ({ imagem, orgao: f.orgao }))),
-      ]);
+      const fotos = await Promise.all([src, ...extras].map((f) => prepararImagem(f)));
       res = await onIdentificar(fotos);
     } catch {
       res = { erro: 'Não foi possível ler a imagem. Use uma foto JPEG ou PNG.', caixas: [] };
@@ -316,17 +301,12 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 </p>
               )}
               {podeAdicionarFoto && (
-                <div className="flex items-center gap-1" aria-label="Adicionar foto de outro órgão">
-                  <span className="shrink-0 text-[10px] text-photo-foreground/80">+ Foto:</span>
-                  {ORGAOS_EXTRA.map(({ orgao, rotulo }) => (
-                    <Button key={orgao} type="button" variant="outline" size="sm" className="h-7 flex-1 px-1 text-[11px]"
-                      onClick={() => adicionarFoto(orgao)} title={`Adicionar foto de ${rotulo.toLowerCase()} da mesma planta`}>
-                      {rotulo}
-                    </Button>
-                  ))}
-                </div>
+                <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
+                  onClick={adicionarFoto} title="Junta outra fotografia da mesma planta e volta a analisar">
+                  <ImagePlus /> Adicionar outra foto ({1 + fotosExtra.length}/{MAX_FOTOS})
+                </Button>
               )}
-              <input ref={extraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFotoExtra} />
+              <input ref={extraInputRef} type="file" accept="image/*" className="hidden" onChange={handleFotoExtra} />
               <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
                 onClick={() => void reanalisarSelecao()}
                 disabled={iaEmCurso || !caixasEditadas[caixaAtiva] || (!alterada && !resultadoIA.erro)}

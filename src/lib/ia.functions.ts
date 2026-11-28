@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizarEstado, normalizarConfianca, garantirAvisoTermico } from "@/greenchef/regras";
-import { ORGAOS, ROTULO_ORGAO } from "@/greenchef/orgaos";
 import { pedirJson } from "./ia.server";
 import { elevarConfiancaCatalogo } from "./plantas.server";
 import { paraPlantData, paraReceita, type PlantaRow } from "./greenchef.functions";
@@ -15,7 +14,7 @@ Analisa as fotos e responde APENAS com JSON:
 "regraTermica":string|null,"requisitoPreparacao":string|null,"avisoCritico":string,"selo":string,
 "caracteristicas":[string] (3-5 características visíveis nas fotos),
 "caixas":[{"nome":string,"caixa":[ymin,xmin,ymax,xmax]}] (uma caixa delimitadora por planta visível na PRIMEIRA foto, coordenadas inteiras 0-1000 relativas a essa imagem)}
-Se houver várias fotos, mostram a mesma planta (órgãos diferentes: folha, flor, fruto, caule); a primeira é a fotografia principal.
+Se houver várias fotos, mostram a mesma planta (podem ser partes ou ângulos diferentes); a primeira é a fotografia principal. Usa todas para identificar a espécie.
 variasPlantas=true só se houver duas ou mais plantas silvestres candidatas distintas em destaque na primeira foto; ignora relva, folhagem de fundo e várias folhas/flores da mesma planta. Inclui caixas só para essas plantas candidatas.
 nomeCientifico deve ser o binómio (género e epíteto). Se não tiveres a certeza da espécie, usa nomeCientifico "" e uma confiança baixa.
 Sê conservador: em dúvida entre espécie comestível e sósia tóxica, usa DESCONHECIDA. Português de Portugal.`;
@@ -40,20 +39,14 @@ export const identificarPlanta = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
     z.object({
-      imagens: z.array(z.object({
-        imagem: z.string().max(7_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/, "Formato de imagem não suportado."),
-        orgao: z.enum(ORGAOS),
-      })).min(1).max(3),
+      imagens: z.array(z.string().max(7_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/, "Formato de imagem não suportado.")).min(1).max(3),
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    // A 1.ª foto é a principal; as restantes mostram outro órgão da mesma planta e são identificadas como tal.
+    // A 1.ª foto é a principal; as restantes são outras fotos da mesma planta.
     const { json } = await pedirJson(SISTEMA_ID, [
       { type: "text", text: data.imagens.length > 1 ? `Identifica a planta nestas ${data.imagens.length} imagens da mesma planta.` : "Identifica a planta nesta imagem." },
-      ...data.imagens.flatMap((f, i) => [
-        ...(i > 0 ? [{ type: "text" as const, text: `Imagem ${i + 1}: ${ROTULO_ORGAO[f.orgao]}.` }] : []),
-        { type: "image_url" as const, image_url: { url: f.imagem } },
-      ]),
+      ...data.imagens.map((url) => ({ type: "image_url" as const, image_url: { url } })),
     ]);
     const r = esquemaIdentificacao.parse(json);
     const caixas = r.caixas
@@ -70,7 +63,7 @@ export const identificarPlanta = createServerFn({ method: "POST" })
         motivo: variasPlantas
           ? "Há mais de uma planta na imagem. Centre apenas uma."
           : confianca < 98
-            ? `Confiança de ${confianca}% para ${r.nomeComum} (mínimo 98%). Adicione uma foto de outro órgão (folha, flor ou fruto) ou tire outra foto com melhor luz.`
+            ? `Confiança de ${confianca}% para ${r.nomeComum} (mínimo 98%). Adicione outra foto da mesma planta ou tire outra com melhor luz e enquadramento.`
             : "Não foi possível identificar a planta com segurança. Tire outra foto com melhor luz.",
         palpite: r.nomeComum, confianca, caixas,
       };
