@@ -2,10 +2,8 @@ import { generateChatCompletion, GatewayError, RateLimitError, PaymentRequiredEr
 
 export const MODELO = "google/gemini-3.8-flash" as const;
 
-type Parte = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-
-/** Pede JSON ao modelo e devolve o objeto e o texto bruto (para auditoria). */
-export async function pedirJson(sistema: string, conteudo: string | Parte[]): Promise<{ json: unknown; bruto: string }> {
+/** Pede JSON textual ao modelo e devolve o objeto e o texto bruto (para auditoria). */
+export async function pedirJson(sistema: string, conteudo: string): Promise<{ json: unknown; bruto: string }> {
   try {
     const r = await generateChatCompletion({
       model: MODELO,

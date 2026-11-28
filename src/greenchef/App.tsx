@@ -42,7 +42,7 @@ export default function GreenChefApp() {
   const handleIdentificar = async (imagem: string): Promise<ResultadoIA> => {
     if (!user) {
       navigate({ to: '/auth' });
-      return { erro: 'Entre na sua conta para identificar plantas com IA.', caixas: [] };
+      return { erro: 'Entre na sua conta para identificar plantas com a Pl@ntNet.', caixas: [] };
     }
     try {
       const r = await identificar({ data: { imagem } });

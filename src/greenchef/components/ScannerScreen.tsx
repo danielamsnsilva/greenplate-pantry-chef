@@ -11,7 +11,7 @@ import { normalizarCaixa, selecaoAlterada, type CaixaIA } from '../caixas';
 export type { CaixaIA } from '../caixas';
 export type ResultadoIA = { erro: string | null; caixas: CaixaIA[]; rotulo?: string; continuar?: () => void };
 
-export async function prepararImagem(src: string, max = 1024, qualidade = 0.85): Promise<string> {
+export async function prepararImagem(src: string, max = 1280, qualidade = 0.9): Promise<string> {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.src = src;
@@ -34,14 +34,14 @@ async function recortarImagem(src: string, caixa: CaixaIA): Promise<string> {
   const c = normalizarCaixa(caixa);
   const largura = (c.x1 - c.x0) / 100 * img.naturalWidth;
   const altura = (c.y1 - c.y0) / 100 * img.naturalHeight;
-  const escala = Math.min(1, 1024 / Math.max(largura, altura));
+  const escala = Math.min(1, 1280 / Math.max(largura, altura));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(largura * escala));
   canvas.height = Math.max(1, Math.round(altura * escala));
   const contexto = canvas.getContext('2d');
   if (!contexto) throw new Error('Não foi possível recortar a fotografia.');
   contexto.drawImage(img, c.x0 / 100 * img.naturalWidth, c.y0 / 100 * img.naturalHeight, largura, altura, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.85);
+  return canvas.toDataURL('image/jpeg', 0.9);
 }
 
 interface ScannerScreenProps {
@@ -101,7 +101,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         setAnalysisStage('A validar inflorescência e margem foliar...');
         timer = setTimeout(() => setAnalysisProgress(prev => prev + 15), 400);
       } else if (iaEmCurso) {
-        setAnalysisStage('A consultar a IA botânica...');
+        setAnalysisStage('A consultar a Pl@ntNet...');
       } else {
         setAnalysisStage('Identificação botânica concluída!');
         timer = setTimeout(() => {
@@ -254,7 +254,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
                 onClick={() => void reanalisarSelecao()}
                 disabled={iaEmCurso || !caixasEditadas[caixaAtiva] || (!alterada && !resultadoIA.erro)}
-                title="Reanalisar a área selecionada — utiliza IA">
+                title="Reanalisar a área selecionada — utiliza a Pl@ntNet">
                 <RefreshCw /> Reanalisar seleção
               </Button>
               <div className="flex gap-2">
@@ -523,7 +523,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
 
       {/* AI Advisory Disclaimer */}
       <p className="mt-3 text-center text-[11px] sm:text-xs text-slate-500 font-normal leading-relaxed px-4">
-        A identificação por imagem não substitui aconselhamento profissional.
+        Identificação visual por Pl@ntNet · não substitui aconselhamento profissional.
       </p>
 
       {/* Discreet MVP Testing Shortcut */}
