@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { AppScreen, PlantType, PlantData, RecipeData } from './types';
 import { SAFE_DANDELION, TOXIC_HEMLOCK } from './data/mockData';
 import { Header } from './components/Header';
-import { ScannerScreen, prepararImagem, type ResultadoIA, type FotoIA } from './components/ScannerScreen';
+import { ScannerScreen, prepararImagem, type ResultadoIA } from './components/ScannerScreen';
 import { SafetyCheckScreen } from './components/SafetyCheckScreen';
 import { PantryScreen } from './components/PantryScreen';
 import { RecipeChatScreen } from './components/RecipeChatScreen';
@@ -39,7 +39,7 @@ export default function GreenChefApp() {
   const identificar = useServerFn(identificarPlanta);
   const conversar = useServerFn(conversarChef);
 
-  const handleIdentificar = async (fotos: FotoIA[]): Promise<ResultadoIA> => {
+  const handleIdentificar = async (fotos: string[]): Promise<ResultadoIA> => {
     if (!user) {
       navigate({ to: '/auth' });
       return { erro: 'Entre na sua conta para identificar plantas.', caixas: [] };
@@ -47,7 +47,7 @@ export default function GreenChefApp() {
     try {
       const r = await identificar({ data: { imagens: fotos } });
       if (!r.reconhecida) return { erro: r.motivo, caixas: r.caixas, confianca: r.confianca };
-      const principal = fotos[0]!.imagem;
+      const principal = fotos[0]!;
       const foto = await prepararImagem(principal, 640, 0.7);
       const planta = { ...r.planta, imageUrl: principal };
       return {
