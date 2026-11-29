@@ -108,14 +108,6 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
         <p className="text-xs text-slate-500 mt-1 leading-relaxed">
           {recipe.subtitle}
         </p>
-        {recipe.fonte && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            Adaptada de{' '}
-            <a href={recipe.fonte.url} target="_blank" rel="noreferrer" className="text-botanical underline underline-offset-2">
-              {recipe.fonte.nome}
-            </a>
-          </p>
-        )}
       </div>
 
       {/* 2. Recipe Card: Photo & Metadata */}

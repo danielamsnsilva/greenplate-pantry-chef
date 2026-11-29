@@ -204,17 +204,6 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
         )}
       </div>
 
-      {referencia && (
-        <section className="mb-4 border-b border-border px-1 pb-4 text-xs">
-          <p className="font-semibold text-muted-foreground">Referência culinária</p>
-          <h3 className="mt-1 font-bold text-foreground">{referencia.titulo}</h3>
-          <a href={referencia.fonte.url} target="_blank" rel="noreferrer"
-            className="mt-1 inline-block break-words text-botanical underline underline-offset-2">
-            {referencia.fonte.nome}
-          </a>
-        </section>
-      )}
-
       {/* 3. Pantry Ingredients Input & Selection */}
       <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs mb-4 flex-1">
         {/* Input to add custom ingredients */}
