@@ -221,6 +221,7 @@ export default function GreenChefApp() {
             {currentScreen === 'RECIPE_CHAT' && recipe && (
               <RecipeChatScreen
                 recipe={recipe}
+                plant={selectedPlant}
                 onUpdateRecipe={atualizada => setRecipe(atual => ({ ...atual, ...atualizada }))}
                 onPerguntar={handlePerguntar}
                 onResetAll={handleReset}
