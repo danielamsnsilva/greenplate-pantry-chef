@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { normalizarEstado, normalizarConfianca, garantirAvisoTermico } from "@/greenchef/regras";
+import { normalizarEstado, normalizarConfianca, garantirAvisoTermico, MAX_MENSAGEM_CHAT } from "@/greenchef/regras";
 import { pedirJson } from "./ia.server";
 import { elevarConfiancaCatalogo } from "./plantas.server";
 import { paraPlantData, paraReceita, type PlantaRow } from "./greenchef.functions";
@@ -102,7 +102,11 @@ export const conversarChef = createServerFn({ method: "POST" })
   .inputValidator((d) =>
     z.object({
       receitaId: z.string().uuid(),
-      mensagens: z.array(z.object({ autor: z.enum(["user", "chef"]), texto: z.string().min(1).max(2000) })).min(1).max(30),
+      // Mensagens do utilizador limitadas a MAX_MENSAGEM_CHAT (RNF-PROD-02); as do Chef podem ser mais longas.
+      mensagens: z.array(z.discriminatedUnion("autor", [
+        z.object({ autor: z.literal("user"), texto: z.string().trim().min(1).max(MAX_MENSAGEM_CHAT, `A mensagem tem de ter no máximo ${MAX_MENSAGEM_CHAT} caracteres.`) }),
+        z.object({ autor: z.literal("chef"), texto: z.string().min(1).max(3000) }),
+      ])).min(1).max(30),
     }).parse(d),
   )
   .handler(async ({ data, context }) => {

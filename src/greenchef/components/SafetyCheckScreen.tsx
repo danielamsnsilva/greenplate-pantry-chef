@@ -8,9 +8,13 @@ import {
   AlertOctagon,
   ShieldAlert,
   Lock,
-  ChevronRight
+  ChevronRight,
+  Phone
 } from 'lucide-react';
 import { sound } from '../utils/audio';
+
+/** Centro de Informação Antivenenos (INEM). */
+export const CONTACTO_CIAV = '800 250 250';
 
 interface SafetyCheckScreenProps {
   plant: PlantData;
@@ -107,6 +111,35 @@ export const SafetyCheckScreen: React.FC<SafetyCheckScreenProps> = ({
               Descarte o espécime com luvas ou evite o manuseio.
             </p>
           </div>
+        </div>
+
+        {/* Emergency contacts (RNF-EXT-03 / RSK-06) */}
+        <div className="mt-4 p-3.5 rounded-2xl bg-white border-2 border-red-600 text-red-950" role="alert">
+          <div className="flex items-center gap-2">
+            <Phone className="w-4 h-4 text-red-700 shrink-0" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-red-900">
+              Em caso de ingestão ou contacto
+            </span>
+          </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <a
+              href={`tel:${CONTACTO_CIAV.replace(/\s/g, '')}`}
+              className="min-h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white px-2 py-2 flex flex-col items-center justify-center text-center"
+            >
+              <span className="text-[10px] font-semibold leading-tight">CIAV · Antivenenos</span>
+              <span className="text-sm font-extrabold leading-tight">{CONTACTO_CIAV}</span>
+            </a>
+            <a
+              href="tel:112"
+              className="min-h-11 rounded-xl bg-red-50 hover:bg-red-100 border border-red-300 text-red-900 px-2 py-2 flex flex-col items-center justify-center text-center"
+            >
+              <span className="text-[10px] font-semibold leading-tight">Emergência</span>
+              <span className="text-sm font-extrabold leading-tight">112</span>
+            </a>
+          </div>
+          <p className="mt-2.5 text-[11px] leading-snug text-red-900">
+            A identificação é feita por IA e serve apenas de apoio. Não substitui aconselhamento médico: perante sintomas, ligue de imediato.
+          </p>
         </div>
 
         {/* Action Button: Discard & Rescan */}

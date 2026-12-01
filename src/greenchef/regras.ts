@@ -25,6 +25,9 @@ export function normalizarEstado(estado: unknown, confianca: number, variasPlant
   return "DESCONHECIDA";
 }
 
+/** RNF-PROD-02 / IR-08: tamanho máximo de uma mensagem do utilizador no chat (UC03). */
+export const MAX_MENSAGEM_CHAT = 250;
+
 export type PassoReceita = { number: number; instruction: string; isCriticalSafety: boolean; safetyTag?: string; detail?: string };
 
 /** Garante que, havendo regra térmica, o passo 1 é o passo crítico de segurança. */
