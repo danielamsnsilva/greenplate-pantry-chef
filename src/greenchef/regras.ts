@@ -50,17 +50,13 @@ export function validarDespensa(
   return { valido: true, ingredientes };
 }
 
-/** Quantidade no sistema métrico (g, kg, ml, l, °C…) ou "q.b."/"a gosto" para temperos (DC-04). */
-export function quantidadeMetrica(quantidade: string): boolean {
-  return /\d\s*(mg|kg|g|ml|cl|dl|l|gramas?|quilos?|quilogramas?|mililitros?|litros?)\b|\bq\.?\s?b\.?|\ba gosto\b/i.test(quantidade);
-}
-
 /** Temperaturas só em graus Celsius (DC-04). */
 export const usaFahrenheit = (texto: string) => /°\s?F\b|\bfahrenheit\b/i.test(texto);
 
 /**
  * Regras da receita devolvida pela IA que o esquema JSON sozinho não garante (DC-04 / DC-05).
- * A quantidade do ingrediente silvestre é a que o utilizador indicou, por isso não é verificada aqui.
+ * As quantidades não são verificadas: o sistema métrico é preferido, mas medidas caseiras
+ * ("2 dentes", "1 colher de sopa") são aceites, como nas receitas de referência.
  * Devolve o motivo de recusa, ou null se a receita cumpre.
  */
 export function verificarConformidadeReceita(
@@ -74,8 +70,6 @@ export function verificarConformidadeReceita(
 ): string | null {
   if (exigirSilvestre && !r.ingredientes.some((i) => i.isWild)) return "A receita não inclui a planta selecionada. Tente novamente.";
   if (regraTermica?.trim() && !r.avisoTermico?.trim()) return "A receita omitiu o aviso térmico obrigatório. Tente novamente.";
-  const naoMetrico = r.ingredientes.find((i) => !i.isWild && !quantidadeMetrica(i.amount));
-  if (naoMetrico) return `A receita indicou "${naoMetrico.amount}" para ${naoMetrico.name}, fora do sistema métrico. Tente novamente.`;
   if (r.passos.some((p) => usaFahrenheit(`${p.instruction} ${p.detail ?? ""}`))) return "A receita usou temperaturas em Fahrenheit. Tente novamente.";
   return null;
 }

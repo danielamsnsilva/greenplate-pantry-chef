@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  validarPedido, validarDespensa, higienizarIngrediente, quantidadeMetrica, usaFahrenheit, tamanhoDespensa,
+  validarPedido, validarDespensa, higienizarIngrediente, verificarConformidadeReceita, usaFahrenheit, tamanhoDespensa,
 } from "./regras";
 
 describe("validarPedido", () => {
@@ -47,12 +47,23 @@ describe("validarDespensa", () => {
   });
 });
 
-describe("unidades métricas", () => {
-  it("aceita g, ml, l e q.b.", () => {
-    for (const q of ["200 g", "250g", "15 ml", "1 l", "2 ovos (120 g)", "q.b.", "A gosto"]) expect(quantidadeMetrica(q)).toBe(true);
+describe("verificarConformidadeReceita", () => {
+  const receita = (amount: string, instruction = "Saltear 5 minutos") => ({
+    ingredientes: [
+      { name: "Dente-de-leão", amount: "1 molho", isWild: true },
+      { name: "Alho", amount, isWild: false },
+    ],
+    passos: [{ instruction }],
+    avisoTermico: "Ferver 5 minutos",
   });
-  it("recusa medidas não métricas", () => {
-    for (const q of ["2 chávenas", "1 colher de sopa", "3 onças", "2 latas"]) expect(quantidadeMetrica(q)).toBe(false);
+  it("aceita medidas métricas e caseiras (o sistema métrico não é obrigatório)", () => {
+    for (const q of ["200 g", "15 ml", "q.b.", "2 dentes", "1 colher de sopa", "1 pitada", "½ limão"])
+      expect(verificarConformidadeReceita(receita(q), "Ferver 5 minutos")).toBeNull();
+  });
+  it("recusa receita sem a planta silvestre, sem aviso térmico ou em Fahrenheit", () => {
+    expect(verificarConformidadeReceita({ ...receita("2 dentes"), ingredientes: [{ name: "Alho", amount: "2 dentes", isWild: false }] }, null)).not.toBeNull();
+    expect(verificarConformidadeReceita({ ...receita("2 dentes"), avisoTermico: null }, "Ferver 5 minutos")).not.toBeNull();
+    expect(verificarConformidadeReceita(receita("2 dentes", "Forno a 350 °F"), null)).not.toBeNull();
   });
   it("deteta Fahrenheit", () => {
     expect(usaFahrenheit("Forno a 350 °F")).toBe(true);
