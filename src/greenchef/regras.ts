@@ -17,6 +17,16 @@ export function validarPedido(p: {
   return { valido: true };
 }
 
+/** Origem do registo de auditoria quando um pedido é bloqueado ou rejeitado antes da IA (RF06). */
+export type OrigemBloqueio = "BLOQUEIO_TOXICA" | "BLOQUEIO_DESCONHECIDA" | "INPUT_REJEITADO";
+
+/** Classifica a recusa de validarPedido: planta tóxica, identificação insuficiente ou falta de confirmação. */
+export function origemDaRecusa(p: { estadoSeguranca: EstadoSeguranca; nivelConfianca: number }): OrigemBloqueio {
+  if (p.estadoSeguranca === "TOXICA") return "BLOQUEIO_TOXICA";
+  if (p.estadoSeguranca === "DESCONHECIDA" || !(normalizarConfianca(p.nivelConfianca) >= CONFIANCA_MINIMA)) return "BLOQUEIO_DESCONHECIDA";
+  return "INPUT_REJEITADO";
+}
+
 /** Limite total da lista de ingredientes da despensa, contada como "a, b, c" (DC-02). */
 export const LIMITE_DESPENSA = 150;
 

@@ -68,9 +68,9 @@ export default function GreenChefApp() {
     }
   };
 
-  const handlePerguntar = async (historico: { autor: 'user' | 'chef'; texto: string }[]) => {
+  const handlePerguntar = async (mensagem: string) => {
     if (!receitaId) throw new Error('Guarde a receita primeiro.');
-    return conversar({ data: { receitaId, mensagens: historico } });
+    return conversar({ data: { receitaId, mensagem } });
   };
   const { data: plantas } = useQuery({ queryKey: ['plantas', user?.id], queryFn: () => fetchPlantas(), enabled: !!user });
   const obterPlanta = (type: PlantType): PlantData =>

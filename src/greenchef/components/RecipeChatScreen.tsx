@@ -22,7 +22,10 @@ interface RecipeChatScreenProps {
   /** Planta identificada, para adaptar as perguntas sugeridas. */
   plant: PlantData;
   onUpdateRecipe: (updated: RecipeData) => void;
-  onPerguntar?: (historico: { autor: 'user' | 'chef'; texto: string }[]) => Promise<{ resposta: string; alertaSeguranca: boolean; receita: RecipeData | null }>;
+  /** Envia só a nova mensagem: o servidor junta a conversa guardada (MensagemChat) e devolve as mensagens gravadas. */
+  onPerguntar?: (mensagem: string) => Promise<{ resposta: string; alertaSeguranca: boolean; receita: RecipeData | null; respostaChef?: ChatMessage }>;
+  /** Conversa já guardada desta receita, quando é reaberta. */
+  mensagensGuardadas?: ChatMessage[];
   onResetAll: () => void;
   outdoorMode: boolean;
 }
@@ -32,6 +35,7 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
   plant,
   onUpdateRecipe,
   onPerguntar,
+  mensagensGuardadas = [],
   onResetAll,
   outdoorMode
 }) => {
@@ -41,7 +45,8 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
       sender: 'chef',
       text: `Olá! Sou o seu Chef Botânico. Concebi esta receita com a planta colhida e os ingredientes da sua despensa.${recipe.steps[0]?.isCriticalSafety ? ' Lembre-se: cumpra sempre a regra térmica indicada no primeiro passo!' : ''} Tem alguma dúvida ou pretende substituir algum ingrediente?`,
       timestamp: 'Agora'
-    }
+    },
+    ...mensagensGuardadas,
   ]);
 
   const [inputText, setInputText] = useState('');
@@ -59,19 +64,17 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
   const enviar = async (texto: string) => {
     sound.playTap();
     const userMsg: ChatMessage = { id: Date.now().toString(), sender: 'user', text: texto, timestamp: 'Agora' };
-    const historico = [...messages, userMsg].filter(m => m.id !== 'welcome').slice(-20)
-      .map(m => ({ autor: m.sender, texto: m.text }));
     setMessages(prev => [...prev, userMsg]);
     if (!onPerguntar) return;
     setIsTyping(true);
     try {
-      const r = await onPerguntar(historico);
+      const r = await onPerguntar(texto);
       if (r.receita) {
         onUpdateRecipe(r.receita);
         setSubstitutionNotice('Receita atualizada pelo Chef.');
       }
       r.alertaSeguranca ? sound.playDanger() : sound.playSuccess();
-      setMessages(prev => [...prev, {
+      setMessages(prev => [...prev, r.respostaChef ?? {
         id: (Date.now() + 1).toString(), sender: 'chef', text: r.resposta, timestamp: 'Agora',
         ...(r.alertaSeguranca ? { type: 'safety_override' as const, isSafetyAlert: true } : {}),
       }]);
