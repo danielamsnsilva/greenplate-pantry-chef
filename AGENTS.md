@@ -34,3 +34,4 @@ use the editor.
 - Use the versioned species-matched culinary reference catalogue in src/greenchef/data/receitasPorPlanta.ts for recipe prompts and pantry defaults, recording its source in the generation audit; unmatched species use explicitly unsourced AI generation, never a generic dish fallback.
 - Keep photo selection geometry in src/greenchef/caixas.ts as normalized percentages; a changed selection must be reidentified from its crop before continuing, because the previous identity and confidence apply only to the previous image.
 - Keep harvested quantity units and singular/plural formatting in src/greenchef/quantidades.ts so the pantry and recipe request use the same quantity.
+- Audit inserts must specify their prompt origin; recipe audits use RECIPE and are unique per request through a partial index, so CHAT audits can coexist without granting mutation access.

@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizarEstado, normalizarConfianca, garantirAvisoTermico, MAX_MENSAGEM_CHAT, verificarConformidadeReceita } from "@/greenchef/regras";
-import { pedirJson } from "./ia.server";
+import { pedirJson, ErroIA, MODELO } from "./ia.server";
+import { registarAuditoria } from "./auditoria.server";
 import { elevarConfiancaCatalogo } from "./plantas.server";
 import { paraPlantData, paraReceita, type PlantaRow } from "./greenchef.functions";
 import type { Json } from "@/integrations/supabase/types";
@@ -119,7 +120,21 @@ export const conversarChef = createServerFn({ method: "POST" })
 Receita atual: ${JSON.stringify({ titulo: atual.title, ingredientes: atual.ingredients, passos: atual.steps })}
 Conversa:
 ${conversa}`;
-    const { json } = await pedirJson(SISTEMA_CHEF, prompt);
+    // DC-06: cada chamada à IA no chat também gera um registo de auditoria (origem CHAT), com ou sem sucesso,
+    // ligado ao pedido que originou a receita. Sem registo, a resposta não é devolvida.
+    const auditar = (resposta: Record<string, unknown>) =>
+      registarAuditoria(supabase, {
+        pedidoId: receita.pedido_id, origem: "CHAT", prompt: `${SISTEMA_CHEF}\n---\n${prompt}`,
+        resposta: { modelo: MODELO, receitaId: receita.id, ...resposta },
+      });
+    let json: unknown, bruto: string;
+    try {
+      ({ json, bruto } = await pedirJson(SISTEMA_CHEF, prompt));
+    } catch (e) {
+      const mensagem = e instanceof Error ? e.message : "Erro inesperado na IA.";
+      await auditar({ bruto: e instanceof ErroIA ? e.bruto : null, erro: mensagem });
+      throw new Error(mensagem);
+    }
     // RN-04: a receita alterada pelo chat passa pela mesma validação estrita (sem valores por omissão).
     const parsed = z.object({
       resposta: z.string().min(1).max(3000),
@@ -130,11 +145,13 @@ ${conversa}`;
         passos: z.array(z.object({ instruction: z.string().trim().min(1).max(800), detail: z.string().max(800).optional() })).min(1).max(30),
       }).nullable(),
     }).safeParse(json);
-    if (!parsed.success) throw new Error("A IA devolveu uma resposta fora do esquema definido. Tente novamente.");
-    const r = parsed.data;
     // O aviso térmico é reposto por garantirAvisoTermico, por isso não é exigido à IA aqui.
-    const motivo = r.receitaAtualizada ? verificarConformidadeReceita(r.receitaAtualizada, null) : null;
-    if (motivo) throw new Error(motivo);
+    const motivo = !parsed.success
+      ? "A IA devolveu uma resposta fora do esquema definido. Tente novamente."
+      : parsed.data.receitaAtualizada ? verificarConformidadeReceita(parsed.data.receitaAtualizada, null) : null;
+    await auditar({ bruto, ...(motivo ? { erro: motivo } : {}) });
+    if (!parsed.success || motivo) throw new Error(motivo ?? "A IA devolveu uma resposta inválida.");
+    const r = parsed.data;
 
     let nova = null;
     if (r.receitaAtualizada) {
@@ -145,8 +162,8 @@ ${conversa}`;
       );
       const { data: upd, error: ue } = await supabase.from("receitas").update({
         titulo: r.receitaAtualizada.titulo,
-        ingredientes_formatados: JSON.parse(JSON.stringify(ingredientes)) as Json,
-        passos_confeccao: JSON.parse(JSON.stringify(passos)) as Json,
+        ingredientes_formatados: JSON.parse(JSON.stringify(ingredientes)) as NonNullable<Json>,
+        passos_confeccao: JSON.parse(JSON.stringify(passos)) as NonNullable<Json>,
       }).eq("id", data.receitaId).select("*").single();
       if (!ue && upd) nova = paraReceita(upd);
     }

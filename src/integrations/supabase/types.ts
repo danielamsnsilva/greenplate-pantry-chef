@@ -23,6 +23,7 @@ export type Database = {
           responsabilidade_confirmada: boolean
           utilizador_id: string
         }
+        ComputedFields: never
         Insert: {
           data_hora_pedido?: string
           id?: string
@@ -56,6 +57,7 @@ export type Database = {
           id: string
           nome: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -86,6 +88,7 @@ export type Database = {
           requisito_preparacao: string | null
           selo_toxicidade: string
         }
+        ComputedFields: never
         Insert: {
           aviso_critico?: string | null
           caracteristicas_botanicas?: string[]
@@ -126,15 +129,16 @@ export type Database = {
           guardada_favoritos: boolean
           id: string
           imagem_url: string
-          ingredientes_formatados: Json
+          ingredientes_formatados: NonNullable<Json>
           is_infusao_base: boolean
-          passos_confeccao: Json
+          passos_confeccao: NonNullable<Json>
           pedido_id: string
           subtitulo: string
           tempo_preparacao_min: number
           titulo: string
           utilizador_id: string
         }
+        ComputedFields: never
         Insert: {
           aviso_termico_destacado?: string | null
           created_at?: string
@@ -142,9 +146,9 @@ export type Database = {
           guardada_favoritos?: boolean
           id?: string
           imagem_url?: string
-          ingredientes_formatados?: Json
+          ingredientes_formatados?: NonNullable<Json>
           is_infusao_base?: boolean
-          passos_confeccao?: Json
+          passos_confeccao?: NonNullable<Json>
           pedido_id: string
           subtitulo?: string
           tempo_preparacao_min?: number
@@ -158,9 +162,9 @@ export type Database = {
           guardada_favoritos?: boolean
           id?: string
           imagem_url?: string
-          ingredientes_formatados?: Json
+          ingredientes_formatados?: NonNullable<Json>
           is_infusao_base?: boolean
-          passos_confeccao?: Json
+          passos_confeccao?: NonNullable<Json>
           pedido_id?: string
           subtitulo?: string
           tempo_preparacao_min?: number
@@ -180,30 +184,34 @@ export type Database = {
       registos_auditoria: {
         Row: {
           id: string
+          origem_prompt: Database["public"]["Enums"]["origem_prompt"]
           pedido_id: string
           prompt_enviado: string
-          resposta_bruta_llm: Json
+          resposta_bruta_llm: NonNullable<Json>
           timestamp: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
+          origem_prompt?: Database["public"]["Enums"]["origem_prompt"]
           pedido_id: string
           prompt_enviado: string
-          resposta_bruta_llm?: Json
+          resposta_bruta_llm?: NonNullable<Json>
           timestamp?: string
         }
         Update: {
           id?: string
+          origem_prompt?: Database["public"]["Enums"]["origem_prompt"]
           pedido_id?: string
           prompt_enviado?: string
-          resposta_bruta_llm?: Json
+          resposta_bruta_llm?: NonNullable<Json>
           timestamp?: string
         }
         Relationships: [
           {
             foreignKeyName: "registos_auditoria_pedido_id_fkey"
             columns: ["pedido_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "pedidos_receita"
             referencedColumns: ["id"]
           },
@@ -223,6 +231,7 @@ export type Database = {
         | "SEGURA_COM_RESTRICOES"
         | "TOXICA"
         | "DESCONHECIDA"
+      origem_prompt: "RECIPE" | "CHAT"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -357,6 +366,7 @@ export const Constants = {
         "TOXICA",
         "DESCONHECIDA",
       ],
+      origem_prompt: ["RECIPE", "CHAT"],
     },
   },
 } as const

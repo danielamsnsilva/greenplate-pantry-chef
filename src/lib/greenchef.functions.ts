@@ -8,7 +8,8 @@ import type { PlantData, RecipeData } from "@/greenchef/types";
 import type { Json } from "@/integrations/supabase/types";
 import { podeGerarReceita } from "@/greenchef/sessao";
 import { origemDoPedido } from "./sessao.server";
-const asJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Json;
+import { registarAuditoria } from "./auditoria.server";
+const asJson = (v: object) => JSON.parse(JSON.stringify(v)) as NonNullable<Json>;
 
 export type PlantaRow = {
   id: string; codigo: string; nome_comum: string; nome_cientifico: string; nivel_confianca: number;
@@ -134,21 +135,16 @@ Referência culinária documentada: ${infusaoBase ? "não usar (infusão base)."
     // DC-06: cada chamada à IA gera exatamente um registo de auditoria, com ou sem sucesso.
     // Sem registo não há receita.
     const metadados = { modelo: MODELO, referencia: infusaoBase ? null : referencia ?? null, origem };
-    const registarAuditoria = async (resposta: Record<string, unknown>) => {
-      const { error } = await supabase.from("registos_auditoria").insert({
-        pedido_id: pedido.id, prompt_enviado: `${sistema}\n---\n${prompt}`, resposta_bruta_llm: asJson({ ...metadados, ...resposta }),
+    const auditar = (resposta: Record<string, unknown>) =>
+      registarAuditoria(supabase, {
+        pedidoId: pedido.id, origem: "RECIPE", prompt: `${sistema}\n---\n${prompt}`, resposta: { ...metadados, ...resposta },
       });
-      if (error) {
-        console.error("auditoria", error);
-        throw new Error("Não foi possível registar a auditoria do pedido, por isso a receita não foi gerada. Tente novamente.");
-      }
-    };
     let json: unknown, bruto: string;
     try {
       ({ json, bruto } = await pedirJson(sistema, prompt, { maxTokens: LIMITE_TOKENS_RECEITA }));
     } catch (e) {
       const mensagem = e instanceof Error ? e.message : "Erro inesperado na IA.";
-      await registarAuditoria({ bruto: e instanceof ErroIA ? e.bruto : null, erro: mensagem });
+      await auditar({ bruto: e instanceof ErroIA ? e.bruto : null, erro: mensagem });
       throw new Error(mensagem);
     }
     // RN-04 / DC-04: validação estrita do esquema, sem valores por omissão.
@@ -166,7 +162,7 @@ Referência culinária documentada: ${infusaoBase ? "não usar (infusão base)."
     const motivo = parsed.success
       ? verificarConformidadeReceita(parsed.data, regra)
       : "A IA devolveu uma receita fora do esquema definido. Tente novamente.";
-    await registarAuditoria({ bruto, ...(motivo ? { erro: motivo } : {}) });
+    await auditar({ bruto, ...(motivo ? { erro: motivo } : {}) });
     if (!parsed.success || motivo) throw new Error(motivo ?? "A IA devolveu uma receita inválida.");
     const g = parsed.data;
     const ingredientes = g.ingredientes.map((i, idx) => ({ id: String(idx + 1), ...i, ...(i.isWild ? { amount: quantidadePlanta } : {}) }));
