@@ -80,6 +80,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const [selectedBox, setSelectedBox] = useState<'PLANT_A' | 'PLANT_B' | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
   // Fotografias adicionais da mesma planta (qualquer parte ou ângulo); a principal é sempre previewImage.
   const [fotosExtra, setFotosExtra] = useState<string[]>([]);
@@ -151,13 +152,11 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     return () => clearTimeout(timer);
   }, [isAnalyzing, analysisProgress, iaEmCurso]);
 
+  // Abre a câmara do dispositivo (traseira no telemóvel; no computador abre o seletor de ficheiros).
+  // Nunca analisa a imagem de exemplo do visor: só uma fotografia tirada ou escolhida pelo utilizador.
   const handleCapture = () => {
-    sound.playShutter();
-    setCameraShutterEffect(true);
-    setTimeout(() => setCameraShutterEffect(false), 200);
-
-    setFotosExtra([]);
-    void analisarComIA(previewImage, []);
+    sound.playTap();
+    cameraInputRef.current?.click();
   };
 
   const analisarComIA = async (src: string, extras: string[]) => {
@@ -532,6 +531,15 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
             ref={fileInputRef}
             type="file"
             accept="image/*"
+            className="hidden"
+            onChange={handleFileUpload}
+          />
+          {/* Câmara: capture="environment" abre diretamente a câmara traseira no telemóvel */}
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
             className="hidden"
             onChange={handleFileUpload}
           />
