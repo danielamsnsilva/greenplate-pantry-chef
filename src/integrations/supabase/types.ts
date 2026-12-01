@@ -14,6 +14,45 @@ export type Database = {
   }
   public: {
     Tables: {
+      mensagens_chat: {
+        Row: {
+          alerta_seguranca: boolean
+          conteudo: string
+          created_at: string
+          id: string
+          receita_id: string
+          remetente: Database["public"]["Enums"]["remetente_chat"]
+          utilizador_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          alerta_seguranca?: boolean
+          conteudo: string
+          created_at?: string
+          id?: string
+          receita_id: string
+          remetente: Database["public"]["Enums"]["remetente_chat"]
+          utilizador_id?: string
+        }
+        Update: {
+          alerta_seguranca?: boolean
+          conteudo?: string
+          created_at?: string
+          id?: string
+          receita_id?: string
+          remetente?: Database["public"]["Enums"]["remetente_chat"]
+          utilizador_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mensagens_chat_receita_id_fkey"
+            columns: ["receita_id"]
+            isOneToOne: false
+            referencedRelation: "receitas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pedidos_receita: {
         Row: {
           data_hora_pedido: string
@@ -185,27 +224,30 @@ export type Database = {
         Row: {
           id: string
           origem_prompt: Database["public"]["Enums"]["origem_prompt"]
-          pedido_id: string
+          pedido_id: string | null
           prompt_enviado: string
           resposta_bruta_llm: NonNullable<Json>
           timestamp: string
+          utilizador_id: string
         }
         ComputedFields: never
         Insert: {
           id?: string
           origem_prompt?: Database["public"]["Enums"]["origem_prompt"]
-          pedido_id: string
+          pedido_id?: string | null
           prompt_enviado: string
           resposta_bruta_llm?: NonNullable<Json>
           timestamp?: string
+          utilizador_id?: string
         }
         Update: {
           id?: string
           origem_prompt?: Database["public"]["Enums"]["origem_prompt"]
-          pedido_id?: string
+          pedido_id?: string | null
           prompt_enviado?: string
           resposta_bruta_llm?: NonNullable<Json>
           timestamp?: string
+          utilizador_id?: string
         }
         Relationships: [
           {
@@ -231,7 +273,13 @@ export type Database = {
         | "SEGURA_COM_RESTRICOES"
         | "TOXICA"
         | "DESCONHECIDA"
-      origem_prompt: "RECIPE" | "CHAT"
+      origem_prompt:
+        | "RECIPE"
+        | "CHAT"
+        | "BLOQUEIO_TOXICA"
+        | "BLOQUEIO_DESCONHECIDA"
+        | "INPUT_REJEITADO"
+      remetente_chat: "UTILIZADOR" | "CHEF"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -366,7 +414,14 @@ export const Constants = {
         "TOXICA",
         "DESCONHECIDA",
       ],
-      origem_prompt: ["RECIPE", "CHAT"],
+      origem_prompt: [
+        "RECIPE",
+        "CHAT",
+        "BLOQUEIO_TOXICA",
+        "BLOQUEIO_DESCONHECIDA",
+        "INPUT_REJEITADO",
+      ],
+      remetente_chat: ["UTILIZADOR", "CHEF"],
     },
   },
 } as const

@@ -3,9 +3,9 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizarEstado, normalizarConfianca, garantirAvisoTermico, MAX_MENSAGEM_CHAT, verificarConformidadeReceita } from "@/greenchef/regras";
 import { pedirJson, ErroIA, MODELO } from "./ia.server";
-import { registarAuditoria } from "./auditoria.server";
+import { registarAuditoria, registarBloqueio } from "./auditoria.server";
 import { elevarConfiancaCatalogo } from "./plantas.server";
-import { paraPlantData, paraReceita, type PlantaRow } from "./greenchef.functions";
+import { paraPlantData, paraReceita, paraMensagem, type PlantaRow } from "./greenchef.functions";
 import type { Json } from "@/integrations/supabase/types";
 
 const SISTEMA_ID = `És um botânico especialista em plantas silvestres comestíveis e tóxicas da Península Ibérica.
@@ -58,25 +58,36 @@ export const identificarPlanta = createServerFn({ method: "POST" })
 
     const confianca = Math.round(normalizarConfianca(r.confianca) * 10) / 10;
     const estado = normalizarEstado(r.estadoSeguranca, confianca, variasPlantas);
-    if (estado === "DESCONHECIDA") {
-      return {
-        reconhecida: false as const,
-        motivo: variasPlantas
-          ? "Há mais de uma planta na imagem. Centre apenas uma."
-          : confianca < 98
-            ? `Confiança de ${confianca}% para ${r.nomeComum} (mínimo 98%). Adicione outra foto da mesma planta ou tire outra com melhor luz e enquadramento.`
-            : "Não foi possível identificar a planta com segurança. Tire outra foto com melhor luz.",
-        palpite: r.nomeComum, confianca, caixas,
-      };
-    }
-
     const { supabase, userId } = context;
+    // RF06: os bloqueios do UC01 ficam auditados, sem as fotografias (RNF-EXT-01).
+    const identificacao = { modelo: MODELO, fotos: data.imagens.length, nomeComum: r.nomeComum, nomeCientifico: r.nomeCientifico, confianca, variasPlantas };
+    if (estado === "DESCONHECIDA") {
+      const motivo = variasPlantas
+        ? "Há mais de uma planta na imagem. Centre apenas uma."
+        : confianca < 98
+          ? `Confiança de ${confianca}% para ${r.nomeComum} (mínimo 98%). Adicione outra foto da mesma planta ou tire outra com melhor luz e enquadramento.`
+          : "Não foi possível identificar a planta com segurança. Tire outra foto com melhor luz.";
+      await registarBloqueio(supabase, {
+        utilizadorId: userId, origem: "BLOQUEIO_DESCONHECIDA", prompt: SISTEMA_ID,
+        detalhe: { ...identificacao, estadoIA: r.estadoSeguranca, motivo },
+      });
+      return { reconhecida: false as const, motivo, palpite: r.nomeComum, confianca, caixas };
+    }
+    const auditarToxica = (planta: { codigo: string; estado_seguranca: string }) =>
+      planta.estado_seguranca === "TOXICA"
+        ? registarBloqueio(supabase, {
+            utilizadorId: userId, origem: "BLOQUEIO_TOXICA", prompt: SISTEMA_ID,
+            detalhe: { ...identificacao, codigo: planta.codigo, motivo: "Planta tóxica: receitas bloqueadas." },
+          })
+        : Promise.resolve();
+
     if (r.nomeCientifico) {
       const { data: existente, error: erroCatalogo } = await supabase.from("plantas").select("*").ilike("nome_cientifico", r.nomeCientifico).maybeSingle();
       if (erroCatalogo) throw new Error("Não foi possível consultar o catálogo botânico.");
       if (existente) {
         // Uma fotografia melhor desta espécie eleva a confiança guardada no catálogo (nunca a baixa).
         if (confianca > Number(existente.nivel_confianca)) await elevarConfiancaCatalogo(existente.id, confianca);
+        await auditarToxica(existente);
         return { reconhecida: true as const, caixas, planta: { ...paraPlantData(existente as PlantaRow), confidenceScore: confianca } };
       }
     }
@@ -90,6 +101,7 @@ export const identificarPlanta = createServerFn({ method: "POST" })
       caracteristicas_botanicas: r.caracteristicas, imagem_url: "", criada_por: userId,
     }).select("*").single();
     if (error || !nova) throw new Error("Não foi possível guardar a planta identificada.");
+    await auditarToxica(nova);
     return { reconhecida: true as const, caixas, planta: paraPlantData(nova as PlantaRow) };
   });
 
@@ -103,19 +115,30 @@ export const conversarChef = createServerFn({ method: "POST" })
   .inputValidator((d) =>
     z.object({
       receitaId: z.string().uuid(),
-      // Mensagens do utilizador limitadas a MAX_MENSAGEM_CHAT (RNF-PROD-02); as do Chef podem ser mais longas.
-      mensagens: z.array(z.discriminatedUnion("autor", [
-        z.object({ autor: z.literal("user"), texto: z.string().trim().min(1).max(MAX_MENSAGEM_CHAT, `A mensagem tem de ter no máximo ${MAX_MENSAGEM_CHAT} caracteres.`) }),
-        z.object({ autor: z.literal("chef"), texto: z.string().min(1).max(3000) }),
-      ])).min(1).max(30),
+      // O limite de MAX_MENSAGEM_CHAT é verificado no handler, para que a rejeição fique auditada.
+      mensagem: z.string().trim().min(1).max(2000),
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
+    const { supabase, userId } = context;
     const { data: receita, error } = await supabase.from("receitas").select("*").eq("id", data.receitaId).single();
     if (error || !receita) throw new Error("Receita não encontrada.");
+    // RNF-PROD-02: mensagens do utilizador com no máximo MAX_MENSAGEM_CHAT caracteres; a recusa é auditada (RF06).
+    if (data.mensagem.length > MAX_MENSAGEM_CHAT) {
+      const motivo = `A mensagem tem de ter no máximo ${MAX_MENSAGEM_CHAT} caracteres.`;
+      await registarBloqueio(supabase, {
+        utilizadorId: userId, origem: "INPUT_REJEITADO",
+        detalhe: { motivo, receitaId: receita.id, caracteres: data.mensagem.length, mensagem: data.mensagem },
+      });
+      throw new Error(motivo);
+    }
+    // O contexto da conversa vem das mensagens guardadas (MensagemChat), não do browser: últimas 19 + a nova.
+    const { data: anteriores, error: em } = await supabase.from("mensagens_chat").select("remetente, conteudo")
+      .eq("receita_id", receita.id).order("created_at", { ascending: false }).limit(19);
+    if (em) throw new Error("Não foi possível carregar a conversa.");
     const atual = paraReceita(receita);
-    const conversa = data.mensagens.map((m) => `${m.autor === "user" ? "Utilizador" : "Chef"}: ${m.texto}`).join("\n");
+    const conversa = [...anteriores.reverse(), { remetente: "UTILIZADOR" as const, conteudo: data.mensagem }]
+      .map((m) => `${m.remetente === "UTILIZADOR" ? "Utilizador" : "Chef"}: ${m.conteudo}`).join("\n");
     const prompt = `Regra térmica da planta: ${receita.aviso_termico_destacado ?? "nenhuma"}
 Receita atual: ${JSON.stringify({ titulo: atual.title, ingredientes: atual.ingredients, passos: atual.steps })}
 Conversa:
@@ -124,7 +147,7 @@ ${conversa}`;
     // ligado ao pedido que originou a receita. Sem registo, a resposta não é devolvida.
     const auditar = (resposta: Record<string, unknown>) =>
       registarAuditoria(supabase, {
-        pedidoId: receita.pedido_id, origem: "CHAT", prompt: `${SISTEMA_CHEF}\n---\n${prompt}`,
+        utilizadorId: userId, pedidoId: receita.pedido_id, origem: "CHAT", prompt: `${SISTEMA_CHEF}\n---\n${prompt}`,
         resposta: { modelo: MODELO, receitaId: receita.id, ...resposta },
       });
     let json: unknown, bruto: string;
@@ -153,6 +176,15 @@ ${conversa}`;
     if (!parsed.success || motivo) throw new Error(motivo ?? "A IA devolveu uma resposta inválida.");
     const r = parsed.data;
 
+    // MensagemChat: guarda a pergunta e a resposta (com a marca de Safety Override) antes de alterar a receita.
+    // Carimbos explícitos: inseridas juntas, teriam o mesmo now() e a ordem da conversa ficaria ambígua.
+    const agora = Date.now();
+    const { data: guardadas, error: eg } = await supabase.from("mensagens_chat").insert([
+      { receita_id: receita.id, utilizador_id: userId, remetente: "UTILIZADOR", conteudo: data.mensagem, created_at: new Date(agora).toISOString() },
+      { receita_id: receita.id, utilizador_id: userId, remetente: "CHEF", conteudo: r.resposta, alerta_seguranca: r.alertaSeguranca, created_at: new Date(agora + 1).toISOString() },
+    ]).select("*");
+    if (eg || !guardadas || guardadas.length !== 2) throw new Error("Não foi possível guardar a conversa. Tente novamente.");
+
     let nova = null;
     if (r.receitaAtualizada) {
       const ingredientes = r.receitaAtualizada.ingredientes.map((i, idx) => ({ id: String(idx + 1), ...i }));
@@ -167,5 +199,6 @@ ${conversa}`;
       }).eq("id", data.receitaId).select("*").single();
       if (!ue && upd) nova = paraReceita(upd);
     }
-    return { resposta: r.resposta, alertaSeguranca: r.alertaSeguranca, receita: nova };
+    const [pergunta, respostaChef] = [...guardadas].sort((a, b) => a.created_at.localeCompare(b.created_at)).map(paraMensagem);
+    return { resposta: r.resposta, alertaSeguranca: r.alertaSeguranca, receita: nova, pergunta: pergunta!, respostaChef: respostaChef! };
   });

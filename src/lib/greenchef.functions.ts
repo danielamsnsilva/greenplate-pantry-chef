@@ -1,14 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { validarPedido, garantirAvisoTermico, validarDespensa, verificarConformidadeReceita } from "@/greenchef/regras";
+import { validarPedido, garantirAvisoTermico, validarDespensa, verificarConformidadeReceita, origemDaRecusa } from "@/greenchef/regras";
 import { pedirJson, ErroIA, LIMITE_TOKENS_RECEITA, MODELO } from "./ia.server";
 import { obterReferenciaReceita, escolherImagemReceita } from "@/greenchef/data/receitasPorPlanta";
-import type { PlantData, RecipeData } from "@/greenchef/types";
+import type { ChatMessage, PlantData, RecipeData } from "@/greenchef/types";
 import type { Json } from "@/integrations/supabase/types";
 import { podeGerarReceita } from "@/greenchef/sessao";
 import { origemDoPedido } from "./sessao.server";
-import { registarAuditoria } from "./auditoria.server";
+import { registarAuditoria, registarBloqueio } from "./auditoria.server";
 const asJson = (v: object) => JSON.parse(JSON.stringify(v)) as NonNullable<Json>;
 
 export type PlantaRow = {
@@ -95,10 +95,28 @@ export const submeterPedido = createServerFn({ method: "POST" })
       estadoSeguranca: planta.estado_seguranca, nivelConfianca: Number(planta.nivel_confianca),
       responsabilidadeConfirmada: data.responsabilidadeConfirmada,
     });
-    if (!v.valido) throw new Error(v.motivo);
+    const resumoPlanta = {
+      codigo: planta.codigo, nomeCientifico: planta.nome_cientifico,
+      estado: planta.estado_seguranca, confianca: Number(planta.nivel_confianca),
+    };
+    // RF06: os bloqueios e os inputs rejeitados antes da IA também ficam auditados (sem pedido associado).
+    if (!v.valido) {
+      await registarBloqueio(supabase, {
+        utilizadorId: userId,
+        origem: origemDaRecusa({ estadoSeguranca: planta.estado_seguranca, nivelConfianca: Number(planta.nivel_confianca) }),
+        detalhe: { motivo: v.motivo, planta: resumoPlanta, responsabilidadeConfirmada: data.responsabilidadeConfirmada, origem },
+      });
+      throw new Error(v.motivo);
+    }
     // DC-02: a despensa é higienizada e limitada a 150 caracteres; vazia => infusão base.
     const despensa = validarDespensa(data.ingredientes);
-    if (!despensa.valido) throw new Error(despensa.motivo);
+    if (!despensa.valido) {
+      await registarBloqueio(supabase, {
+        utilizadorId: userId, origem: "INPUT_REJEITADO",
+        detalhe: { motivo: despensa.motivo, ingredientes: data.ingredientes, planta: resumoPlanta, origem },
+      });
+      throw new Error(despensa.motivo);
+    }
     const ingredientesDespensa = despensa.ingredientes;
     const infusaoBase = ingredientesDespensa.length === 0;
 
@@ -137,7 +155,7 @@ Referência culinária documentada: ${infusaoBase ? "não usar (infusão base)."
     const metadados = { modelo: MODELO, referencia: infusaoBase ? null : referencia ?? null, origem };
     const auditar = (resposta: Record<string, unknown>) =>
       registarAuditoria(supabase, {
-        pedidoId: pedido.id, origem: "RECIPE", prompt: `${sistema}\n---\n${prompt}`, resposta: { ...metadados, ...resposta },
+        utilizadorId: userId, pedidoId: pedido.id, origem: "RECIPE", prompt: `${sistema}\n---\n${prompt}`, resposta: { ...metadados, ...resposta },
       });
     let json: unknown, bruto: string;
     try {
@@ -199,4 +217,30 @@ export const consultarHistorico = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase.from("receitas").select("*").order("created_at", { ascending: false });
     if (error) throw new Error("Não foi possível carregar o histórico.");
     return data.map(paraReceita);
+  });
+
+const remetenteParaSender = { UTILIZADOR: "user", CHEF: "chef" } as const;
+
+/** Converte uma linha de mensagens_chat (MensagemChat, UC03) para o formato do ecrã. */
+export function paraMensagem(m: {
+  id: string; remetente: keyof typeof remetenteParaSender; conteudo: string; alerta_seguranca: boolean; created_at: string;
+}): ChatMessage {
+  return {
+    id: m.id,
+    sender: remetenteParaSender[m.remetente],
+    text: m.conteudo,
+    timestamp: new Date(m.created_at).toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "short" }),
+    ...(m.alerta_seguranca ? { type: "safety_override" as const, isSafetyAlert: true } : {}),
+  };
+}
+
+/** Conversa guardada de uma receita, da mensagem mais antiga para a mais recente. */
+export const listarMensagens = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ receitaId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: linhas, error } = await context.supabase.from("mensagens_chat").select("*")
+      .eq("receita_id", data.receitaId).order("created_at", { ascending: true });
+    if (error) throw new Error("Não foi possível carregar a conversa.");
+    return linhas.map(paraMensagem);
   });

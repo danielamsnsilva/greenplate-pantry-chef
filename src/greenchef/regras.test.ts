@@ -97,6 +97,22 @@ describe("garantirAvisoTermico", () => {
   });
 });
 
+import { origemDaRecusa } from "./regras";
+
+describe("origemDaRecusa (auditoria de bloqueios, RF06)", () => {
+  it("planta tóxica é BLOQUEIO_TOXICA mesmo com confiança alta", () => {
+    expect(origemDaRecusa({ estadoSeguranca: "TOXICA", nivelConfianca: 99 })).toBe("BLOQUEIO_TOXICA");
+  });
+  it("planta desconhecida ou com confiança abaixo de 98% é BLOQUEIO_DESCONHECIDA", () => {
+    expect(origemDaRecusa({ estadoSeguranca: "DESCONHECIDA", nivelConfianca: 99 })).toBe("BLOQUEIO_DESCONHECIDA");
+    expect(origemDaRecusa({ estadoSeguranca: "SEGURA", nivelConfianca: 97.9 })).toBe("BLOQUEIO_DESCONHECIDA");
+    expect(origemDaRecusa({ estadoSeguranca: "SEGURA", nivelConfianca: 0.9 })).toBe("BLOQUEIO_DESCONHECIDA");
+  });
+  it("planta segura recusada (sem confirmação) é INPUT_REJEITADO", () => {
+    expect(origemDaRecusa({ estadoSeguranca: "SEGURA_COM_RESTRICOES", nivelConfianca: 98.4 })).toBe("INPUT_REJEITADO");
+  });
+});
+
 describe("confiança em fração", () => {
   it("0.99 conta como 99%", () => {
     expect(normalizarEstado("SEGURA", 0.99)).toBe("SEGURA");
