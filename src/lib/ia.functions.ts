@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { normalizarEstado, normalizarConfianca, garantirAvisoTermico, MAX_MENSAGEM_CHAT } from "@/greenchef/regras";
+import { normalizarEstado, normalizarConfianca, garantirAvisoTermico, MAX_MENSAGEM_CHAT, verificarConformidadeReceita } from "@/greenchef/regras";
 import { pedirJson } from "./ia.server";
 import { elevarConfiancaCatalogo } from "./plantas.server";
 import { paraPlantData, paraReceita, type PlantaRow } from "./greenchef.functions";
@@ -93,7 +93,7 @@ export const identificarPlanta = createServerFn({ method: "POST" })
   });
 
 const SISTEMA_CHEF = `És o Chef Botânico do GreenChef e conversas com o utilizador sobre a receita atual, em português de Portugal, de forma breve e simpática.
-Podes sugerir substituições, ajustar porções e esclarecer dúvidas. Se alterares a receita, devolve-a completa.
+Podes sugerir substituições, ajustar porções e esclarecer dúvidas. Se alterares a receita, devolve-a completa, com a planta silvestre (isWild=true) e as quantidades dos outros ingredientes no sistema métrico (g, ml; temperos "q.b."; temperaturas em °C).
 SEGURANÇA (inegociável): nunca autorizes saltar ou encurtar a regra térmica da planta, nem consumo cru, nem usar plantas tóxicas; nesses casos recusa e marca alertaSeguranca=true.
 Responde APENAS com JSON: {"resposta":string,"alertaSeguranca":boolean,"receitaAtualizada":null|{"titulo":string,"ingredientes":[{"name":string,"amount":string,"isWild":boolean,"isSubstituted"?:boolean}],"passos":[{"instruction":string,"detail"?:string}]}}`;
 
@@ -120,15 +120,21 @@ Receita atual: ${JSON.stringify({ titulo: atual.title, ingredientes: atual.ingre
 Conversa:
 ${conversa}`;
     const { json } = await pedirJson(SISTEMA_CHEF, prompt);
-    const r = z.object({
+    // RN-04: a receita alterada pelo chat passa pela mesma validação estrita (sem valores por omissão).
+    const parsed = z.object({
       resposta: z.string().min(1).max(3000),
-      alertaSeguranca: z.boolean().catch(false),
+      alertaSeguranca: z.boolean(),
       receitaAtualizada: z.object({
-        titulo: z.string().max(160),
-        ingredientes: z.array(z.object({ name: z.string().max(120), amount: z.string().max(120).catch("A gosto"), isWild: z.boolean().catch(false), isSubstituted: z.boolean().optional() })).min(1).max(40),
-        passos: z.array(z.object({ instruction: z.string().max(800), detail: z.string().max(800).optional() })).min(1).max(30),
-      }).nullable().catch(null),
-    }).parse(json);
+        titulo: z.string().trim().min(1).max(160),
+        ingredientes: z.array(z.object({ name: z.string().trim().min(1).max(120), amount: z.string().trim().min(1).max(120), isWild: z.boolean(), isSubstituted: z.boolean().optional() })).min(1).max(40),
+        passos: z.array(z.object({ instruction: z.string().trim().min(1).max(800), detail: z.string().max(800).optional() })).min(1).max(30),
+      }).nullable(),
+    }).safeParse(json);
+    if (!parsed.success) throw new Error("A IA devolveu uma resposta fora do esquema definido. Tente novamente.");
+    const r = parsed.data;
+    // O aviso térmico é reposto por garantirAvisoTermico, por isso não é exigido à IA aqui.
+    const motivo = r.receitaAtualizada ? verificarConformidadeReceita(r.receitaAtualizada, null) : null;
+    if (motivo) throw new Error(motivo);
 
     let nova = null;
     if (r.receitaAtualizada) {

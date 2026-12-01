@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AppScreen, PlantType, PlantData, RecipeData } from './types';
 import { SAFE_DANDELION, TOXIC_HEMLOCK } from './data/mockData';
 import { Header } from './components/Header';
@@ -31,6 +31,9 @@ export default function GreenChefApp() {
   const [phoneFrame, setPhoneFrame] = useState<boolean>(true);
   const [receitaId, setReceitaId] = useState<string | null>(null);
   const [favorita, setFavorita] = useState(false);
+  // RN-03: valor real do checkbox de responsabilidade; volta a false sempre que muda a planta.
+  const [responsabilidadeConfirmada, setResponsabilidadeConfirmada] = useState(false);
+  useEffect(() => setResponsabilidadeConfirmada(false), [selectedPlant]);
   const { user, anonimo } = useSessao();
   const navigate = useNavigate();
   const fetchPlantas = useServerFn(listarPlantas);
@@ -87,7 +90,9 @@ export default function GreenChefApp() {
   };
 
   // Proceed from Safety Check to Pantry
-  const handleProceedToPantry = () => {
+  const handleProceedToPantry = (confirmada: boolean) => {
+    setResponsabilidadeConfirmada(confirmada);
+    if (!confirmada) return;
     setCurrentScreen('PANTRY');
   };
 
@@ -98,8 +103,13 @@ export default function GreenChefApp() {
       navigate({ to: '/auth' });
       return;
     }
+    if (!responsabilidadeConfirmada) {
+      toast.error('Confirme a identificação e a responsabilidade antes de gerar a receita.');
+      setCurrentScreen('SAFETY_CHECK');
+      return;
+    }
     try {
-      const r = await submeter({ data: { plantaCodigo: selectedPlant.id, ingredientes: ingredients, quantidadePlanta, responsabilidadeConfirmada: true, ...(fotoUtilizador ? { foto: fotoUtilizador } : {}) } });
+      const r = await submeter({ data: { plantaCodigo: selectedPlant.id, ingredientes: ingredients, quantidadePlanta, responsabilidadeConfirmada, ...(fotoUtilizador ? { foto: fotoUtilizador } : {}) } });
       setRecipe(r);
       setReceitaId(r.id);
       setFavorita(r.favorita);

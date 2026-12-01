@@ -13,6 +13,7 @@ import { COMMON_PANTRY_STAPLES } from '../data/mockData';
 import { PlantData } from '../types';
 import { UNIDADES, formatarQuantidade, type Unidade } from '../quantidades';
 import { obterReferenciaReceita } from '../data/receitasPorPlanta';
+import { validarDespensa, tamanhoDespensa, LIMITE_DESPENSA } from '../regras';
 import { Button } from '@/components/ui/button';
 
 interface PantryScreenProps {
@@ -29,6 +30,7 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
   const referencia = plant && !plant.isToxic ? obterReferenciaReceita(plant.scientificName) : null;
   const [ingredients, setIngredients] = useState<string[]>(() => [...(referencia?.despensa ?? ['Azeite'])]);
   const [customInput, setCustomInput] = useState('');
+  const [erroDespensa, setErroDespensa] = useState<string | null>(null);
   const [quantidade, setQuantidade] = useState(1);
   const [unidade, setUnidade] = useState<Unidade>('molho');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -77,26 +79,38 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
     if (e) e.preventDefault();
     const trimmed = customInput.trim();
     if (!trimmed) return;
-    if (!ingredients.includes(trimmed)) {
-      sound.playTap();
-      setIngredients([...ingredients, trimmed]);
+    if (adicionarIngrediente(trimmed)) setCustomInput('');
+  };
+
+  // DC-02: higieniza e só aceita se a lista continuar dentro dos 150 caracteres e sem instruções.
+  const adicionarIngrediente = (item: string) => {
+    const v = validarDespensa([...ingredients, item]);
+    if (!v.valido) {
+      setErroDespensa(v.motivo);
+      return false;
     }
-    setCustomInput('');
+    sound.playTap();
+    setErroDespensa(null);
+    setIngredients(v.ingredientes);
+    return true;
   };
 
   const handleToggleStaple = (item: string) => {
-    sound.playTap();
     if (ingredients.includes(item)) {
-      setIngredients(ingredients.filter(i => i !== item));
+      handleRemoveIngredient(item);
     } else {
-      setIngredients([...ingredients, item]);
+      adicionarIngrediente(item);
     }
   };
 
   const handleRemoveIngredient = (item: string) => {
     sound.playTap();
+    setErroDespensa(null);
     setIngredients(ingredients.filter(i => i !== item));
   };
+
+  const caracteresDespensa = tamanhoDespensa(ingredients);
+  const infusaoBase = ingredients.length === 0;
 
   const handleStartGeneration = async () => {
     sound.playTap();
@@ -212,7 +226,10 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
             id="pantry-input"
             type="text"
             value={customInput}
-            onChange={(e) => setCustomInput(e.target.value)}
+            onChange={(e) => { setCustomInput(e.target.value); setErroDespensa(null); }}
+            maxLength={80}
+            aria-invalid={!!erroDespensa}
+            aria-describedby="pantry-limite"
             placeholder="Adicionar ingrediente (ex: alho, queijo)..."
             className="flex-1 py-2.5 px-3.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-slate-50/60 focus:bg-white transition-all text-slate-900 placeholder:text-slate-400"
           />
@@ -225,6 +242,12 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
             <span>Adicionar</span>
           </button>
         </form>
+        <div id="pantry-limite" className="-mt-2 mb-3 px-1 flex items-start justify-between gap-3 text-[11px]">
+          <span role="alert" className="text-red-700 font-medium">{erroDespensa}</span>
+          <span className={`shrink-0 tabular-nums ${caracteresDespensa > LIMITE_DESPENSA - 20 ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
+            {caracteresDespensa}/{LIMITE_DESPENSA} caracteres
+          </span>
+        </div>
 
         {/* Selected Ingredients List */}
         <div className="mb-4">
@@ -252,7 +275,7 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
 
             {ingredients.length === 0 && (
               <span className="text-xs text-slate-400 italic">
-                Nenhum ingrediente adicionado. Escolha nas sugestões abaixo.
+                Nenhum ingrediente adicionado: será gerada a infusão base, só com a planta e água.
               </span>
             )}
           </div>
@@ -289,8 +312,8 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
       <div className="mt-auto flex flex-col items-center">
         <button
           onClick={handleStartGeneration}
-          disabled={ingredients.length === 0 || isGenerating}
-          aria-disabled={ingredients.length === 0 || isGenerating}
+          disabled={isGenerating}
+          aria-disabled={isGenerating}
           className={`w-full h-13 rounded-2xl font-bold text-sm flex items-center justify-center gap-2.5 shadow-sm active:scale-98 transition-all ${
             outdoorMode
               ? 'bg-emerald-800 text-white'
@@ -298,7 +321,7 @@ export const PantryScreen: React.FC<PantryScreenProps> = ({
           }`}
         >
           <ChefHat className="w-5 h-5 text-white" />
-          <span>Gerar receita com estes ingredientes</span>
+          <span>{infusaoBase ? 'Gerar infusão base' : 'Gerar receita com estes ingredientes'}</span>
         </button>
 
         <p className="mt-2 text-center text-xs text-slate-500">
