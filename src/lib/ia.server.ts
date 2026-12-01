@@ -5,6 +5,9 @@ export const MODELO = "google/gemini-3.8-flash" as const;
 /** Limite de tokens de saída da receita gerada (DC-04 / RNF03). */
 export const LIMITE_TOKENS_RECEITA = 500;
 
+/** Tokens extra pedidos à API para o raciocínio interno do modelo, que não conta para o limite da receita. */
+const MARGEM_RACIOCINIO = 1500;
+
 type Parte = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
 /** Erro de uma chamada à IA que guarda o texto bruto recebido (se houve), para a auditoria. */
@@ -34,14 +37,23 @@ export async function pedirJson(
         { role: "user", content: conteudo },
       ],
       response_format: { type: "json_object" },
-      // Sem raciocínio interno, para o limite contar só com a receita.
-      ...(opcoes.maxTokens ? { max_tokens: opcoes.maxTokens, reasoning_effort: "minimal" as const } : {}),
+      // O Gemini conta o raciocínio interno no max_tokens, mesmo com esforço "minimal".
+      // Damos-lhe margem para isso e aplicamos o limite só ao texto da receita (abaixo).
+      ...(opcoes.maxTokens
+        ? { max_tokens: opcoes.maxTokens + MARGEM_RACIOCINIO, reasoning_effort: "minimal" as const }
+        : {}),
     });
     const escolha = r.choices?.[0];
     const bruto = escolha?.message?.content ?? "";
     texto = typeof bruto === "string" ? bruto : JSON.stringify(bruto);
-    if (opcoes.maxTokens && escolha?.finish_reason === "length")
-      throw new ErroIA(`A IA excedeu o limite de ${opcoes.maxTokens} tokens. Tente novamente.`, texto);
+    if (opcoes.maxTokens) {
+      const uso = (r as { usage?: { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } } }).usage;
+      const tokensResposta = uso?.completion_tokens != null
+        ? uso.completion_tokens - (uso.completion_tokens_details?.reasoning_tokens ?? 0)
+        : null;
+      if (escolha?.finish_reason === "length" || (tokensResposta != null && tokensResposta > opcoes.maxTokens))
+        throw new ErroIA(`A IA excedeu o limite de ${opcoes.maxTokens} tokens. Tente novamente.`, texto);
+    }
     const limpo = texto.replace(/^```(?:json)?\s*|\s*```$/g, "");
     return { json: JSON.parse(limpo), bruto: texto };
   } catch (e) {
