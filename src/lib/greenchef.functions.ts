@@ -6,6 +6,8 @@ import { pedirJson } from "./ia.server";
 import { obterReferenciaReceita, escolherImagemReceita } from "@/greenchef/data/receitasPorPlanta";
 import type { PlantData, RecipeData } from "@/greenchef/types";
 import type { Json } from "@/integrations/supabase/types";
+import { podeGerarReceita } from "@/greenchef/sessao";
+import { origemDoPedido } from "./sessao.server";
 const asJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Json;
 
 export type PlantaRow = {
@@ -78,7 +80,14 @@ export const submeterPedido = createServerFn({ method: "POST" })
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
+    const { supabase, userId, claims } = context;
+    const origem = origemDoPedido(userId, claims);
+    if (origem.tipoSessao === "TRIAL") {
+      const { count, error: ce } = await supabase.from("pedidos_receita").select("id", { count: "exact", head: true }).eq("utilizador_id", userId);
+      if (ce) throw new Error("Não foi possível verificar o modo experimental.");
+      const limite = podeGerarReceita("TRIAL", count ?? 0);
+      if (!limite.permitido) throw new Error(limite.motivo);
+    }
     const { data: planta, error: pe } = await supabase.from("plantas").select("*").eq("codigo", data.plantaCodigo).single();
     if (pe || !planta) throw new Error("Planta não encontrada.");
     const v = validarPedido({ estadoSeguranca: planta.estado_seguranca, responsabilidadeConfirmada: data.responsabilidadeConfirmada });
@@ -123,7 +132,7 @@ Referência culinária documentada: ${referencia ? JSON.stringify(referencia) : 
       planta.regra_termica_obrigatoria,
     );
     const imagem = escolherImagemReceita(data.foto, planta.imagem_url);
-    const resposta = { modelo: "google/gemini-3.8-flash", bruto, referencia: referencia ?? null };
+    const resposta = { modelo: "google/gemini-3.8-flash", bruto, referencia: referencia ?? null, origem };
 
     const { data: receita, error: e2 } = await supabase.from("receitas").insert({
       utilizador_id: userId, pedido_id: pedido.id, titulo: g.titulo, subtitulo: g.subtitulo,

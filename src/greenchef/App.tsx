@@ -11,7 +11,7 @@ import { ScannerScreen, prepararImagem, type ResultadoIA } from './components/Sc
 import { SafetyCheckScreen } from './components/SafetyCheckScreen';
 import { PantryScreen } from './components/PantryScreen';
 import { RecipeChatScreen } from './components/RecipeChatScreen';
-import { Smartphone, Monitor, Heart, History, LogIn, LogOut } from 'lucide-react';
+import { Smartphone, Monitor, Heart, History, LogIn, LogOut, FlaskConical, UserPlus } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -31,7 +31,7 @@ export default function GreenChefApp() {
   const [phoneFrame, setPhoneFrame] = useState<boolean>(true);
   const [receitaId, setReceitaId] = useState<string | null>(null);
   const [favorita, setFavorita] = useState(false);
-  const { user } = useSessao();
+  const { user, anonimo } = useSessao();
   const navigate = useNavigate();
   const fetchPlantas = useServerFn(listarPlantas);
   const submeter = useServerFn(submeterPedido);
@@ -42,7 +42,7 @@ export default function GreenChefApp() {
   const handleIdentificar = async (fotos: string[]): Promise<ResultadoIA> => {
     if (!user) {
       navigate({ to: '/auth' });
-      return { erro: 'Entre na sua conta para identificar plantas.', caixas: [] };
+      return { erro: 'Entre na sua conta ou experimente sem conta para identificar plantas.', caixas: [] };
     }
     try {
       const r = await identificar({ data: { imagens: fotos } });
@@ -94,7 +94,7 @@ export default function GreenChefApp() {
   // Generate recipe from pantry ingredients
   const handleGenerateRecipe = async (ingredients: string[], quantidadePlanta: string) => {
     if (!user) {
-      toast.info('Entre na sua conta para gerar e guardar a receita.');
+      toast.info('Entre na sua conta ou experimente sem conta para gerar a receita.');
       navigate({ to: '/auth' });
       return;
     }
@@ -123,6 +123,7 @@ export default function GreenChefApp() {
   };
 
   const handleSair = async () => {
+    if (anonimo && !window.confirm('Ao sair do modo experimental perde o acesso às receitas geradas. Crie conta para as guardar. Sair mesmo assim?')) return;
     await supabase.auth.signOut();
     toast.success('Sessão terminada.');
   };
@@ -153,7 +154,16 @@ export default function GreenChefApp() {
       />
 
       <div className="w-full max-w-4xl mx-auto px-4 pt-2 flex items-center justify-end gap-3 text-xs text-slate-700">
-        {user ? (
+        {user && anonimo ? (
+          <>
+            <span className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+              <FlaskConical className="w-3.5 h-3.5" /> Modo experimental
+            </span>
+            <Link to="/historico" className="flex items-center gap-1 font-semibold text-emerald-800"><History className="w-3.5 h-3.5" /> Histórico</Link>
+            <Link to="/auth" search={{ modo: 'registar' }} className="flex items-center gap-1 font-semibold text-emerald-800"><UserPlus className="w-3.5 h-3.5" /> Criar conta</Link>
+            <button onClick={handleSair} className="flex items-center gap-1"><LogOut className="w-3.5 h-3.5" /> Sair</button>
+          </>
+        ) : user ? (
           <>
             <span className="hidden sm:inline">{user.email}</span>
             <Link to="/historico" className="flex items-center gap-1 font-semibold text-emerald-800"><History className="w-3.5 h-3.5" /> Histórico</Link>
