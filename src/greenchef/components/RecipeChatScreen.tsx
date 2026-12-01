@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { RecipeData, ChatMessage, PlantData } from '../types';
 import { perguntasSugeridas } from '../perguntas';
+import { MAX_MENSAGEM_CHAT } from '../regras';
 import {
   Clock,
   Flame,
@@ -358,13 +359,27 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
 
         {/* Chat Input Bar */}
         <form onSubmit={handleSendMessage} className="p-2.5 border-t border-slate-100 flex items-center gap-2 bg-slate-50/70">
-          <input
-            type="text"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            placeholder="Pergunte ao Chef ou sugira uma troca..."
-            className="flex-1 py-2 px-3 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 placeholder:text-slate-400"
-          />
+          <div className="flex-1 relative">
+            <input
+              type="text"
+              value={inputText}
+              maxLength={MAX_MENSAGEM_CHAT}
+              onChange={(e) => setInputText(e.target.value.slice(0, MAX_MENSAGEM_CHAT))}
+              placeholder="Pergunte ao Chef ou sugira uma troca..."
+              aria-label={`Mensagem para o Chef (máximo ${MAX_MENSAGEM_CHAT} caracteres)`}
+              aria-describedby="contador-chat"
+              className="w-full py-2 pl-3 pr-14 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 placeholder:text-slate-400"
+            />
+            <span
+              id="contador-chat"
+              aria-live="polite"
+              className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] tabular-nums ${
+                inputText.length >= MAX_MENSAGEM_CHAT ? 'text-red-700 font-bold' : 'text-slate-400'
+              }`}
+            >
+              {inputText.length}/{MAX_MENSAGEM_CHAT}
+            </span>
+          </div>
           <button
             type="submit"
             disabled={!inputText.trim()}
