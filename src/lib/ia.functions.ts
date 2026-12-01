@@ -178,11 +178,13 @@ ${conversa}`;
 
     // MensagemChat: guarda a pergunta e a resposta (com a marca de Safety Override) antes de alterar a receita.
     // Carimbos explícitos: inseridas juntas, teriam o mesmo now() e a ordem da conversa ficaria ambígua.
+    // Num insert de várias linhas, colunas omitidas numa linha vão como NULL (não usam o DEFAULT): preencher todas.
     const agora = Date.now();
     const { data: guardadas, error: eg } = await supabase.from("mensagens_chat").insert([
-      { receita_id: receita.id, utilizador_id: userId, remetente: "UTILIZADOR", conteudo: data.mensagem, created_at: new Date(agora).toISOString() },
+      { receita_id: receita.id, utilizador_id: userId, remetente: "UTILIZADOR", conteudo: data.mensagem, alerta_seguranca: false, created_at: new Date(agora).toISOString() },
       { receita_id: receita.id, utilizador_id: userId, remetente: "CHEF", conteudo: r.resposta, alerta_seguranca: r.alertaSeguranca, created_at: new Date(agora + 1).toISOString() },
     ]).select("*");
+    if (eg) console.error("mensagens_chat", eg);
     if (eg || !guardadas || guardadas.length !== 2) throw new Error("Não foi possível guardar a conversa. Tente novamente.");
 
     let nova = null;

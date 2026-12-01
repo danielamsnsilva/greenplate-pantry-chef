@@ -36,3 +36,4 @@ use the editor.
 - Keep harvested quantity units and singular/plural formatting in src/greenchef/quantidades.ts so the pantry and recipe request use the same quantity.
 - Audit inserts must specify their prompt origin and the user; recipe audits use RECIPE and are unique per request through a partial index, so CHAT audits can coexist without granting mutation access. Safety blocks and inputs rejected before the AI (BLOQUEIO_TOXICA, BLOQUEIO_DESCONHECIDA, INPUT_REJEITADO) are audited without a request via registarBloqueio, which never throws so a toxic-plant warning always reaches the user; never store photos in audits.
 - Chat messages are persisted in mensagens_chat (insert-only) and the chef prompt is built from the stored conversation, not from history sent by the browser; the client sends only the new message.
+- Multi-row Supabase inserts must give every row the same columns: PostgREST sends omitted columns as NULL instead of using the column DEFAULT.
