@@ -82,6 +82,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
+  const extraCameraInputRef = useRef<HTMLInputElement>(null);
   // Fotografias adicionais da mesma planta (qualquer parte ou ângulo); a principal é sempre previewImage.
   const [fotosExtra, setFotosExtra] = useState<string[]>([]);
   const alterada = resultadoIA ? selecaoAlterada(resultadoIA.caixas.map(normalizarCaixa), caixasEditadas) : false;
@@ -100,9 +101,10 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     }
   };
 
-  const adicionarFoto = () => {
+  // A foto adicional pode ser tirada no momento (câmara) ou escolhida da galeria.
+  const adicionarFoto = (origem: 'camara' | 'galeria') => {
     sound.playTap();
-    extraInputRef.current?.click();
+    (origem === 'camara' ? extraCameraInputRef : extraInputRef).current?.click();
   };
 
   const handleFotoExtra = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -300,12 +302,26 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 </p>
               )}
               {podeAdicionarFoto && (
-                <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
-                  onClick={adicionarFoto} title="Junta outra fotografia da mesma planta e volta a analisar">
-                  <ImagePlus /> Adicionar outra foto ({1 + fotosExtra.length}/{MAX_FOTOS})
-                </Button>
+                <div className="space-y-1">
+                  <p className="text-center text-[10px] leading-tight text-photo-foreground/75">
+                    Adicionar outra foto da mesma planta ({1 + fotosExtra.length}/{MAX_FOTOS})
+                  </p>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="outline" size="sm" className="flex-1"
+                      onClick={() => adicionarFoto('camara')} title="Tira agora outra fotografia da mesma planta e volta a analisar">
+                      <Camera /> Tirar foto
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" className="flex-1"
+                      onClick={() => adicionarFoto('galeria')} title="Escolhe da galeria outra fotografia da mesma planta e volta a analisar">
+                      <ImagePlus /> Galeria
+                    </Button>
+                  </div>
+                </div>
               )}
-              <input ref={extraInputRef} type="file" accept="image/*" className="hidden" onChange={handleFotoExtra} />
+              <input ref={extraInputRef} type="file" accept="image/*" className="hidden" onChange={handleFotoExtra}
+                aria-label="Foto adicional da galeria" />
+              <input ref={extraCameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFotoExtra}
+                aria-label="Foto adicional da câmara" />
               <Button type="button" variant="outline" size="sm" className="w-full whitespace-normal"
                 onClick={() => void reanalisarSelecao()}
                 disabled={iaEmCurso || !caixasEditadas[caixaAtiva] || (!alterada && !resultadoIA.erro)}
