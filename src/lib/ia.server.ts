@@ -2,10 +2,30 @@ import { generateChatCompletion, GatewayError, RateLimitError, PaymentRequiredEr
 
 export const MODELO = "google/gemini-3.8-flash" as const;
 
+/** Limite de tokens de saída da receita gerada (DC-04 / RNF03). */
+export const LIMITE_TOKENS_RECEITA = 500;
+
 type Parte = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
-/** Pede JSON ao modelo e devolve o objeto e o texto bruto (para auditoria). */
-export async function pedirJson(sistema: string, conteudo: string | Parte[]): Promise<{ json: unknown; bruto: string }> {
+/** Erro de uma chamada à IA que guarda o texto bruto recebido (se houve), para a auditoria. */
+export class ErroIA extends Error {
+  constructor(mensagem: string, readonly bruto: string | null) {
+    super(mensagem);
+    this.name = "ErroIA";
+  }
+}
+
+/**
+ * Pede JSON ao modelo e devolve o objeto e o texto bruto (para auditoria).
+ * Com `maxTokens`, a resposta é cortada nesse limite e uma resposta truncada é recusada.
+ * Falhas lançam ErroIA com o texto bruto recebido, para que a auditoria o possa registar.
+ */
+export async function pedirJson(
+  sistema: string,
+  conteudo: string | Parte[],
+  opcoes: { maxTokens?: number } = {},
+): Promise<{ json: unknown; bruto: string }> {
+  let texto: string | null = null;
   try {
     const r = await generateChatCompletion({
       model: MODELO,
@@ -14,13 +34,19 @@ export async function pedirJson(sistema: string, conteudo: string | Parte[]): Pr
         { role: "user", content: conteudo },
       ],
       response_format: { type: "json_object" },
+      // Sem raciocínio interno, para o limite contar só com a receita.
+      ...(opcoes.maxTokens ? { max_tokens: opcoes.maxTokens, reasoning_effort: "minimal" as const } : {}),
     });
-    const bruto = r.choices?.[0]?.message?.content ?? "";
-    const texto = typeof bruto === "string" ? bruto : JSON.stringify(bruto);
+    const escolha = r.choices?.[0];
+    const bruto = escolha?.message?.content ?? "";
+    texto = typeof bruto === "string" ? bruto : JSON.stringify(bruto);
+    if (opcoes.maxTokens && escolha?.finish_reason === "length")
+      throw new ErroIA(`A IA excedeu o limite de ${opcoes.maxTokens} tokens. Tente novamente.`, texto);
     const limpo = texto.replace(/^```(?:json)?\s*|\s*```$/g, "");
     return { json: JSON.parse(limpo), bruto: texto };
   } catch (e) {
-    throw new Error(mensagemErro(e));
+    if (e instanceof ErroIA) throw e;
+    throw new ErroIA(mensagemErro(e), texto);
   }
 }
 

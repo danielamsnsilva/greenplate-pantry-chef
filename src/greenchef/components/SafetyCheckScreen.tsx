@@ -18,7 +18,7 @@ export const CONTACTO_CIAV = '800 250 250';
 
 interface SafetyCheckScreenProps {
   plant: PlantData;
-  onProceedToPantry: () => void;
+  onProceedToPantry: (responsabilidadeConfirmada: boolean) => void;
   onScanAgain: () => void;
   onSwitchSimulation: (toSafe: boolean) => void;
   outdoorMode: boolean;
@@ -41,7 +41,7 @@ export const SafetyCheckScreen: React.FC<SafetyCheckScreenProps> = ({
   const handleProceed = () => {
     if (!hasConfirmedResponsibility) return;
     sound.playSuccess();
-    onProceedToPantry();
+    onProceedToPantry(hasConfirmedResponsibility);
   };
 
   // ==========================================

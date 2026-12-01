@@ -1,14 +1,83 @@
 export type EstadoSeguranca = "SEGURA" | "SEGURA_COM_RESTRICOES" | "TOXICA" | "DESCONHECIDA";
 
+/** Confiança mínima da identificação para criar um PedidoReceita (RN-01 / DC-01). */
+export const CONFIANCA_MINIMA = 98;
+
 /** PedidoReceita.validarPedido — regras do diagrama de classes. */
 export function validarPedido(p: {
   estadoSeguranca: EstadoSeguranca;
+  nivelConfianca: number;
   responsabilidadeConfirmada: boolean;
 }): { valido: true } | { valido: false; motivo: string } {
   if (p.estadoSeguranca === "TOXICA") return { valido: false, motivo: "Planta tóxica: não é possível gerar receita." };
   if (p.estadoSeguranca === "DESCONHECIDA") return { valido: false, motivo: "Planta desconhecida: identificação insuficiente." };
+  if (!(normalizarConfianca(p.nivelConfianca) >= CONFIANCA_MINIMA))
+    return { valido: false, motivo: `Confiança da identificação abaixo de ${CONFIANCA_MINIMA}%: não é possível gerar receita.` };
   if (!p.responsabilidadeConfirmada) return { valido: false, motivo: "É necessário confirmar a responsabilidade." };
   return { valido: true };
+}
+
+/** Limite total da lista de ingredientes da despensa, contada como "a, b, c" (DC-02). */
+export const LIMITE_DESPENSA = 150;
+
+export const tamanhoDespensa = (lista: string[]) => lista.join(", ").length;
+
+/** Remove caracteres de controlo e símbolos usados em injeção de instruções; só ficam letras, números e pontuação simples. */
+export function higienizarIngrediente(texto: string): string {
+  return texto
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N} '\-.()%]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Palavras que não aparecem em ingredientes mas sim em tentativas de dar instruções ao modelo.
+const PADROES_INJECAO = [
+  /\b(ignor|esquec|desconsider|disregard|forget|override)/i,
+  /\b(instru[cç]|prompt|system|sistema|assistant|assistente|developer|chatgpt|gemini|llm)/i,
+  /\b(json|schema|esquema|regras?|rules?|responde|respond|answer|output|tokens?)\b/i,
+];
+
+/** Higieniza e valida a despensa (DC-02): pode ser vazia; se preenchida, ≤150 caracteres e sem instruções. */
+export function validarDespensa(
+  lista: string[],
+): { valido: true; ingredientes: string[] } | { valido: false; motivo: string } {
+  const ingredientes = [...new Set(lista.map(higienizarIngrediente).filter(Boolean))];
+  const suspeito = ingredientes.find((i) => PADROES_INJECAO.some((r) => r.test(i)));
+  if (suspeito) return { valido: false, motivo: `"${suspeito}" não parece um ingrediente. Indique só nomes de ingredientes.` };
+  if (tamanhoDespensa(ingredientes) > LIMITE_DESPENSA)
+    return { valido: false, motivo: `A lista de ingredientes não pode exceder ${LIMITE_DESPENSA} caracteres.` };
+  return { valido: true, ingredientes };
+}
+
+/** Quantidade no sistema métrico (g, kg, ml, l, °C…) ou "q.b."/"a gosto" para temperos (DC-04). */
+export function quantidadeMetrica(quantidade: string): boolean {
+  return /\d\s*(mg|kg|g|ml|cl|dl|l|gramas?|quilos?|quilogramas?|mililitros?|litros?)\b|\bq\.?\s?b\.?|\ba gosto\b/i.test(quantidade);
+}
+
+/** Temperaturas só em graus Celsius (DC-04). */
+export const usaFahrenheit = (texto: string) => /°\s?F\b|\bfahrenheit\b/i.test(texto);
+
+/**
+ * Regras da receita devolvida pela IA que o esquema JSON sozinho não garante (DC-04 / DC-05).
+ * A quantidade do ingrediente silvestre é a que o utilizador indicou, por isso não é verificada aqui.
+ * Devolve o motivo de recusa, ou null se a receita cumpre.
+ */
+export function verificarConformidadeReceita(
+  r: {
+    ingredientes: { name: string; amount: string; isWild: boolean }[];
+    passos: { instruction: string; detail?: string | undefined }[];
+    avisoTermico?: string | null;
+  },
+  regraTermica: string | null | undefined,
+  exigirSilvestre = true,
+): string | null {
+  if (exigirSilvestre && !r.ingredientes.some((i) => i.isWild)) return "A receita não inclui a planta selecionada. Tente novamente.";
+  if (regraTermica?.trim() && !r.avisoTermico?.trim()) return "A receita omitiu o aviso térmico obrigatório. Tente novamente.";
+  const naoMetrico = r.ingredientes.find((i) => !i.isWild && !quantidadeMetrica(i.amount));
+  if (naoMetrico) return `A receita indicou "${naoMetrico.amount}" para ${naoMetrico.name}, fora do sistema métrico. Tente novamente.`;
+  if (r.passos.some((p) => usaFahrenheit(`${p.instruction} ${p.detail ?? ""}`))) return "A receita usou temperaturas em Fahrenheit. Tente novamente.";
+  return null;
 }
 
 /** Planta.isSegura */
