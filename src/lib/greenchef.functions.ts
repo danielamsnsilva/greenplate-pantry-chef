@@ -8,7 +8,7 @@ import type { PlantData, RecipeData } from "@/greenchef/types";
 import type { Json } from "@/integrations/supabase/types";
 import { podeGerarReceita } from "@/greenchef/sessao";
 import { origemDoPedido } from "./sessao.server";
-const asJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Json;
+const asJson = (v: object) => JSON.parse(JSON.stringify(v)) as NonNullable<Json>;
 
 export type PlantaRow = {
   id: string; codigo: string; nome_comum: string; nome_cientifico: string; nivel_confianca: number;
@@ -143,7 +143,7 @@ Referência culinária documentada: ${referencia ? JSON.stringify(referencia) : 
     if (e2 || !receita) throw new Error("Não foi possível guardar a receita.");
 
     const { error: e3 } = await supabase.from("registos_auditoria").insert({
-      pedido_id: pedido.id, prompt_enviado: `${sistema}\n---\n${prompt}`, resposta_bruta_llm: asJson(resposta),
+      pedido_id: pedido.id, origem_prompt: "RECIPE", prompt_enviado: `${sistema}\n---\n${prompt}`, resposta_bruta_llm: asJson(resposta),
     });
     if (e3) console.error("auditoria", e3);
 

@@ -139,8 +139,8 @@ ${conversa}`;
       );
       const { data: upd, error: ue } = await supabase.from("receitas").update({
         titulo: r.receitaAtualizada.titulo,
-        ingredientes_formatados: JSON.parse(JSON.stringify(ingredientes)) as Json,
-        passos_confeccao: JSON.parse(JSON.stringify(passos)) as Json,
+        ingredientes_formatados: JSON.parse(JSON.stringify(ingredientes)) as NonNullable<Json>,
+        passos_confeccao: JSON.parse(JSON.stringify(passos)) as NonNullable<Json>,
       }).eq("id", data.receitaId).select("*").single();
       if (!ue && upd) nova = paraReceita(upd);
     }
