@@ -10,5 +10,6 @@ export function useSessao() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
     return () => data.subscription.unsubscribe();
   }, []);
-  return { user, pronto };
+  // Sessões do modo experimental são utilizadores anónimos do Supabase (claim is_anonymous).
+  return { user, pronto, anonimo: !!user?.is_anonymous };
 }
