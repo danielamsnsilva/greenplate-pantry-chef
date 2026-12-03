@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { RecipeData, ChatMessage, PlantData } from '../types';
 import { perguntasSugeridas } from '../perguntas';
 import { MAX_MENSAGEM_CHAT } from '../regras';
+import { eFalhaDeRede, ERRO_REDE_CHAT } from '../rede';
 import {
   Clock,
   Flame,
@@ -81,7 +82,7 @@ export const RecipeChatScreen: React.FC<RecipeChatScreenProps> = ({
     } catch (e) {
       setMessages(prev => [...prev, {
         id: (Date.now() + 1).toString(), sender: 'chef', timestamp: 'Agora',
-        text: e instanceof Error ? e.message : 'Não consegui responder agora. Tente novamente.',
+        text: eFalhaDeRede(e) ? ERRO_REDE_CHAT : e instanceof Error ? e.message : 'Não consegui responder agora. Tente novamente.',
       }]);
     } finally {
       setIsTyping(false);

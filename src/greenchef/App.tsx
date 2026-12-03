@@ -20,6 +20,7 @@ import { listarPlantas, submeterPedido, alternarFavorita } from '@/lib/greenchef
 import { identificarPlanta, conversarChef } from '@/lib/ia.functions';
 import { supabase } from '@/integrations/supabase/client';
 import { useSessao } from './useSessao';
+import { eFalhaDeRede, ERRO_REDE_IDENTIFICACAO } from './rede';
 import { sound } from './utils/audio';
 
 export default function GreenChefApp() {
@@ -64,6 +65,7 @@ export default function GreenChefApp() {
         },
       };
     } catch (e) {
+      if (eFalhaDeRede(e)) return { erro: ERRO_REDE_IDENTIFICACAO, caixas: [] };
       return { erro: e instanceof Error ? e.message : 'Não foi possível identificar a planta.', caixas: [] };
     }
   };
